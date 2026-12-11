@@ -148,6 +148,8 @@ npm run lint
 npm run db:generate  # after editing src/db/schema.ts, then commit the new migration
 ```
 
+Changes reach `main` only through pull requests: GitHub refuses direct pushes to it.
+
 The repository is public, so personal details never go in it. `npm install` turns on git hooks that block any commit, and any push, containing a word from `.private-words`: a git-ignored list (one word per line) of your own names, street, employer and so on. The push check looks at every commit being sent, so it also catches a commit made with `--no-verify`. Context about you for Claude Code goes in `CLAUDE.local.md`, also git-ignored. Examples and tests use a fictional household, Alex and Sam.
 
 Back up by copying the `data/` folder.
