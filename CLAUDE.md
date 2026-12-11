@@ -1,0 +1,67 @@
+@AGENTS.md
+
+# Personal finance app
+
+Local-only Next.js 16 + SQLite (better-sqlite3, Drizzle) app. See README.md for what it does and how each feature works.
+
+## Who it's for and why it's built this way
+
+- Cross-border households with money in the US and Canada: day-to-day banking in one country, with accounts, cards, a
+  mortgage or a rental property in the other. So: USD and CAD accounts, totals shown in USD by default, with one switch
+  to CAD. There are no separate Canada / US views.
+- A household is whoever the user adds under People (none to start), plus joint. Every account and transaction says
+  whose it is.
+- Each user runs it on their own computer (`127.0.0.1`, no login, no hosting, no cloud sync). `data/` never leaves the machine.
+- **Claude Code is the AI. Never add an Anthropic API key or SDK call.** It runs on each user's own Claude subscription.
+- **Claude Code reads the statements, not code.** Banks' CSV, Excel and PDF formats differ and change, so there are no
+  per-bank parsers: Claude parses a file and hands rows to `stage_statement`; the app then checks the parse
+  deterministically (`src/lib/import/validate.ts`) and the user reviews it before commit. Improve the checks and the
+  review flow rather than writing parsers. `src/lib/import/extract.ts` only turns a file into text rows for Claude.
+- Claude Code also reads and writes the data through the `finance` MCP server (questions, categorizing, rules, imports),
+  which is why features live in `src/lib/` where both the UI and the MCP server can use them.
+
+## This repository is public
+
+- Never commit real personal or financial details: names, addresses, account or card numbers, balances, statements,
+  employers, or anything about the people who use it. Examples, tests, comments and demo data use the fictional
+  household "Alex" and "Sam" with made-up card numbers and places.
+- Details about the person you're working with, when there are any, are in `CLAUDE.local.md` (git-ignored). Use them
+  to understand what they need; never copy them into a tracked file or a commit message.
+- A pre-commit hook (`scripts/check-private.mts`) blocks commits that contain any word listed in `.private-words`
+  (git-ignored, one word per line). Don't bypass it with `--no-verify`.
+
+## Decisions already made (don't reverse without asking)
+
+- Totals are converted into one currency chosen in the sidebar (USD default, CAD option), remembered in a cookie.
+  `accounts.country` only labels where an account is held; it isn't a filter.
+- Conversion uses Bank of Canada daily USD/CAD rates, by each transaction's date. No fallback rate: no rate, no total.
+- One budget per category, set in either currency, shown converted.
+- Physical metals: tracked from the day they're added, at that day's price (whole US dollars per troy ounce from
+  gold-api.com, updated daily). No back-filled history and no hand-entered prices.
+- Rental property: income and expenses are tagged to it for a yearly P&L; detailed rental bookkeeping stays outside.
+- Every file the user hands Claude is kept under `data/statements/` (once per content hash) and listed on the Files page.
+
+## Rules
+
+- All business logic lives in `src/lib/` and is shared by the UI (`src/app/actions.ts`) and the MCP server (`src/mcp/server.mts`). Never put logic in only one of them.
+- Every write goes through a service function that runs inside `atomic()` and calls `recordAudit` with undo ops, plus guards describing what it changed (undo refuses if they no longer match). New write paths must do the same. Exception: staged import rows are a draft and edits to them aren't logged; committing them is.
+- Money: integer cents (`*_minor`), owner's sign convention (negative = out / debt). Convert with `toMinor()`; never store floats. Exceptions: `fx_rates.rate` is a REAL rate, and `market_prices.price_usd` is whole US dollars per troy ounce (INTEGER); a value computed from them is rounded to cents before it's stored or added up.
+- Schema change: edit `src/db/schema.ts`, run `npm run db:generate`, commit the migration in `drizzle/`. Migrations run on startup, after an automatic backup to `data/backups/` (`src/db/migrations.ts`).
+- `data/` is the user's real financial data: never read, modify, or delete it unless the user asks. Use `.demo-data/` (`npm run demo:seed`) or tests' temp dirs for experiments.
+- Run `npm test`, `npm run typecheck` and `npm run lint` before calling work done.
+- Check UI changes in the demo app (`npm run demo:seed`, then the `finance-demo` launch config, port 3100), not on real
+  data. The real app is the `finance` config on port 3000.
+- Migrations and the cached DB handle load at process start: restart the app after a migration. After changing MCP
+  tools, the user has to reconnect the `finance` server in Claude Code to see them.
+
+## Changing the database structure safely
+
+- **Consult first** when a change touches existing data: moving rows between tables or accounts, merging, splitting, reassigning, deleting, dropping a column or table that holds data, or changing what a value means. Before writing the migration, show the user a short plan: what changes, what happens to each kind of affected row (where it goes, what is kept, what is lost), and what can't be undone. Wait for their OK. Purely additive changes (a new table, a new nullable column, a new index) don't need this.
+- Read the SQL `db:generate` writes. If it rebuilds a table (`__new_<table>`), make sure nothing is dropped by accident; migrations run with foreign keys off and are followed by a `foreign_key_check`, so the app refuses to start on broken links.
+- Hand-written data steps (copying values before a column is dropped) go in the generated migration file, above the statements that drop anything.
+- Test every migration on a copy of a database built with the previous migrations (e.g. an old `.demo-data`), comparing counts and totals before and after: `npm run db:check -- <data dir>` does this on a copy.
+- Before the user starts the app on real data with a pending migration that touches existing data, offer to run `npm run db:check` (it reads `data/`, so only with their OK) and walk them through the report.
+
+## Answering questions about the user's finances
+
+Use the `finance` MCP server (registered in `.mcp.json`): `get_schema` then `query_sql`. Don't open the SQLite file directly. Bulk writes: dry run first, show the user, then apply.

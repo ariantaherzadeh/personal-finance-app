@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks commit messages containing a word from .private-words.
+exec npx --no-install tsx scripts/check-private.mts "$1"

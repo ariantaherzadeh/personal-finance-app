@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks commits containing a word from .private-words (see scripts/check-private.mts).
+exec npx --no-install tsx scripts/check-private.mts

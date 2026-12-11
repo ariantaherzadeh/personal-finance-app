@@ -1,0 +1,479 @@
+import crypto from "node:crypto";
+import { getSqlite } from "@/db/client";
+import { atomic, recordAudit, transactionsGuard, type Actor, type Guard, type UndoOp } from "@/lib/audit";
+import { fingerprint } from "@/lib/money";
+import { normalizeLast4 } from "./accounts";
+import { createRule, loadRules, ruleMatches, rulePatch, type RuleInput } from "./rules";
+
+export type TransactionRow = {
+  id: number;
+  account_id: number;
+  account_name: string;
+  date: string;
+  amount_minor: number;
+  currency: "CAD" | "USD";
+  /** The statement text, as imported. Never changed after import. */
+  description_raw: string;
+  /** Display name shown instead of description_raw, when set. */
+  merchant: string | null;
+  category_id: number | null;
+  category_name: string | null;
+  category_kind: "income" | "expense" | "transfer" | null;
+  property_id: number | null;
+  property_name: string | null;
+  card_last4: string | null;
+  person_id: number | null;
+  person_name: string | null;
+  transfer_id: string | null;
+  notes: string | null;
+  group_ids: string | null;
+  group_names: string | null;
+  import_id: number | null;
+  updated_at: string;
+};
+
+export type TransactionFilter = {
+  id?: number;
+  accountId?: number;
+  categoryId?: number | "none";
+  groupId?: number;
+  propertyId?: number;
+  /** A person id, or "joint" for transactions that belong to no one in particular. */
+  personId?: number | "joint";
+  currency?: "CAD" | "USD";
+  search?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+};
+
+function buildWhere(f: TransactionFilter) {
+  const where: string[] = [];
+  const params: Record<string, unknown> = {};
+  const add = (clause: string, values: Record<string, unknown> = {}) => {
+    where.push(clause);
+    Object.assign(params, values);
+  };
+  if (f.id) add("t.id = :id", { id: f.id });
+  if (f.accountId) add("t.account_id = :accountId", { accountId: f.accountId });
+  if (f.categoryId === "none") add("t.category_id IS NULL AND t.transfer_id IS NULL");
+  else if (f.categoryId)
+    add("(t.category_id = :categoryId OR t.category_id IN (SELECT id FROM categories WHERE parent_id = :categoryId))", {
+      categoryId: f.categoryId,
+    });
+  if (f.groupId) add("t.id IN (SELECT transaction_id FROM transaction_groups WHERE group_id = :groupId)", { groupId: f.groupId });
+  if (f.propertyId) add("t.property_id = :propertyId", { propertyId: f.propertyId });
+  if (f.personId === "joint") add("t.person_id IS NULL");
+  else if (f.personId) add("t.person_id = :personId", { personId: f.personId });
+  if (f.currency) add("t.currency = :currency", { currency: f.currency });
+  if (f.search)
+    add("(t.description_raw LIKE :search OR t.merchant LIKE :search OR t.notes LIKE :search)", { search: `%${f.search}%` });
+  if (f.from) add("t.date >= :from", { from: f.from });
+  if (f.to) add("t.date <= :to", { to: f.to });
+  return { sql: where.length ? `WHERE ${where.join(" AND ")}` : "", params };
+}
+
+export function listTransactions(f: TransactionFilter = {}): { rows: TransactionRow[]; total: number } {
+  const sqlite = getSqlite();
+  const { sql, params } = buildWhere(f);
+  const total = (
+    sqlite.prepare(`SELECT count(*) AS n FROM transactions t JOIN accounts a ON a.id = t.account_id ${sql}`).get(params) as {
+      n: number;
+    }
+  ).n;
+  const rows = sqlite
+    .prepare(
+      `SELECT t.*, a.name AS account_name, c.name AS category_name, c.kind AS category_kind,
+              (SELECT name FROM people p WHERE p.id = t.person_id) AS person_name,
+              (SELECT name FROM properties pr WHERE pr.id = t.property_id) AS property_name,
+              (SELECT group_concat(g.id) FROM transaction_groups tg JOIN groups g ON g.id = tg.group_id WHERE tg.transaction_id = t.id) AS group_ids,
+              (SELECT group_concat(g.name, ', ') FROM transaction_groups tg JOIN groups g ON g.id = tg.group_id WHERE tg.transaction_id = t.id) AS group_names
+       FROM transactions t
+       JOIN accounts a ON a.id = t.account_id
+       LEFT JOIN categories c ON c.id = t.category_id
+       ${sql}
+       ORDER BY t.date DESC, t.id DESC
+       LIMIT :limit OFFSET :offset`,
+    )
+    .all({ ...params, limit: f.limit ?? 200, offset: f.offset ?? 0 }) as TransactionRow[];
+  return { rows, total };
+}
+
+export type TransactionPatch = {
+  categoryId?: number | null;
+  /**
+   * Display name, shown instead of the statement text. The statement text itself
+   * (description_raw) is never changed. null or "" shows the statement text again.
+   */
+  merchant?: string | null;
+  /** Free-form notes, any length. "" clears. */
+  notes?: string | null;
+  /** Rental property; null clears. Note which unit it was for in the notes. */
+  propertyId?: number | null;
+  /** null = joint */
+  personId?: number | null;
+};
+
+const PATCH_COLUMNS: Record<keyof TransactionPatch, string> = {
+  categoryId: "category_id",
+  merchant: "merchant",
+  notes: "notes",
+  propertyId: "property_id",
+  personId: "person_id",
+};
+
+/** One transaction, with the same fields as listTransactions, or undefined. */
+export function getTransaction(id: number): TransactionRow | undefined {
+  return listTransactions({ id, limit: 1 }).rows[0];
+}
+
+/** Updates fields on many transactions at once, with an undoable audit entry. */
+export function updateTransactions(ids: number[], rawPatch: TransactionPatch, actor: Actor, label?: string) {
+  const blankToNull = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() ? v.trim() : null);
+  const patch: TransactionPatch = { ...rawPatch };
+  if ("merchant" in patch) patch.merchant = blankToNull(patch.merchant);
+  if ("notes" in patch) patch.notes = blankToNull(patch.notes?.replace(/\r\n?/g, "\n"));
+  const keys = (Object.keys(patch) as (keyof TransactionPatch)[]).filter((k) => patch[k] !== undefined);
+  if (!ids.length || !keys.length) return { updated: 0 };
+  const cols = keys.map((k) => PATCH_COLUMNS[k]);
+  const sqlite = getSqlite();
+  const undo: UndoOp[] = [];
+  return atomic(() => {
+    const read = sqlite.prepare(`SELECT ${cols.join(", ")} FROM transactions WHERE id = ?`);
+    const write = sqlite.prepare(
+      `UPDATE transactions SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`,
+    );
+    for (const id of ids) {
+      const before = read.get(id) as Record<string, string | number | null> | undefined;
+      if (!before) continue;
+      undo.push({
+        sql: `UPDATE transactions SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`,
+        params: [...cols.map((c) => before[c]), id],
+      });
+      write.run(...keys.map((k) => patch[k] ?? null), id);
+    }
+    const changed = undo.map((u) => u.params[u.params.length - 1] as number);
+    recordAudit({
+      actor,
+      action: "update_transactions",
+      summary: label ?? `Updated ${cols.join(", ")} on ${undo.length} transaction(s)`,
+      details: { ids, patch },
+      undo,
+      // Only the columns this change set: editing other fields since doesn't block undoing it.
+      guards: [
+        {
+          label: changed.length === 1 ? `transaction #${changed[0]}` : `some of these ${changed.length} transactions`,
+          sql: `SELECT json_group_array(json_array(id, ${cols.join(", ")})) AS state
+                FROM (SELECT * FROM transactions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id)`,
+          params: [JSON.stringify(changed)],
+        },
+      ],
+    });
+    return { updated: undo.length };
+  });
+}
+
+/**
+ * Finds transactions whose description matches a pattern, and (unless dryRun) sets their
+ * category. Optionally saves the pattern as a rule so future imports get it too.
+ */
+export function bulkCategorize(
+  opts: {
+    pattern: string;
+    matchType?: "contains" | "equals" | "regex";
+    categoryId: number;
+    accountId?: number;
+    onlyUncategorized?: boolean;
+    dryRun?: boolean;
+    createRule?: boolean;
+    setMerchant?: string | null;
+  },
+  actor: Actor,
+) {
+  const sqlite = getSqlite();
+  const matchType = opts.matchType ?? "contains";
+  const candidates = sqlite
+    .prepare(
+      `SELECT id, date, amount_minor, currency, description_raw, category_id FROM transactions
+       WHERE (:accountId IS NULL OR account_id = :accountId) ${opts.onlyUncategorized ? "AND category_id IS NULL" : ""}`,
+    )
+    .all({ accountId: opts.accountId ?? null }) as {
+    id: number;
+    date: string;
+    amount_minor: number;
+    currency: string;
+    description_raw: string;
+    category_id: number | null;
+  }[];
+  const matches = candidates.filter((t) => ruleMatches({ match_type: matchType, pattern: opts.pattern }, t.description_raw, t.amount_minor));
+  const category = sqlite.prepare(`SELECT name FROM categories WHERE id = ?`).get(opts.categoryId) as { name: string } | undefined;
+  if (!category) throw new Error(`No category ${opts.categoryId}`);
+  if (opts.dryRun) {
+    return { dryRun: true, matched: matches.length, category: category.name, sample: matches.slice(0, 25) };
+  }
+  const patch: TransactionPatch = { categoryId: opts.categoryId };
+  if (opts.setMerchant) patch.merchant = opts.setMerchant;
+  return atomic(() => {
+    const res = updateTransactions(
+      matches.map((m) => m.id),
+      patch,
+      actor,
+      `Categorized ${matches.length} transaction(s) matching "${opts.pattern}" as ${category.name}`,
+    );
+    const ruleId = opts.createRule
+      ? createRule(
+          { pattern: opts.pattern, matchType, accountId: opts.accountId, categoryId: opts.categoryId, setMerchant: opts.setMerchant },
+          actor,
+        )
+      : null;
+    return { dryRun: false, matched: matches.length, updated: res.updated, category: category.name, ruleId };
+  });
+}
+
+/**
+ * Applies a rule to transactions already in the ledger: everything it sets, on every match (or
+ * only uncategorized matches). dryRun only counts them.
+ */
+export function applyRule(ruleId: number, opts: { onlyUncategorized?: boolean; dryRun?: boolean }, actor: Actor) {
+  const rule = loadRules().find((r) => r.id === ruleId);
+  if (!rule) throw new Error(`No rule ${ruleId}`);
+  const rows = getSqlite()
+    .prepare(
+      `SELECT id, account_id, date, amount_minor, description_raw FROM transactions
+       WHERE (? IS NULL OR account_id = ?) ${opts.onlyUncategorized ? "AND category_id IS NULL" : ""}`,
+    )
+    .all(rule.account_id, rule.account_id) as { id: number; account_id: number; date: string; amount_minor: number; description_raw: string }[];
+  const matches = rows.filter((t) => ruleMatches(rule, t.description_raw, t.amount_minor));
+  if (opts.dryRun || !matches.length) return { matched: matches.length, updated: 0, sample: matches.slice(0, 25) };
+  const res = updateTransactions(
+    matches.map((m) => m.id),
+    rulePatch(rule),
+    actor,
+    `Applied rule "${rule.pattern}" to ${matches.length} transaction(s)`,
+  );
+  return { matched: matches.length, updated: res.updated, sample: [] };
+}
+
+/**
+ * Saves a rule and applies it to existing matches: all of them, only uncategorized ones, or none
+ * (future imports only). Both are saved together.
+ */
+export function createAndApplyRule(input: RuleInput, existing: "all" | "uncategorized" | "none", actor: Actor) {
+  return atomic(() => {
+    const ruleId = createRule(input, actor);
+    const res = applyRule(ruleId, { onlyUncategorized: existing === "uncategorized", dryRun: existing === "none" }, actor);
+    return { ruleId, matched: res.matched, applied: existing === "none" ? 0 : res.updated };
+  });
+}
+
+/** Marks two transactions (one out, one in) as a transfer between your own accounts. */
+export function linkTransfer(outId: number, inId: number, actor: Actor) {
+  const sqlite = getSqlite();
+  const get = sqlite.prepare(`SELECT id, account_id, amount_minor, transfer_id FROM transactions WHERE id = ?`);
+  const out = get.get(outId) as { id: number; account_id: number; amount_minor: number; transfer_id: string | null } | undefined;
+  const inn = get.get(inId) as typeof out;
+  if (!out || !inn) throw new Error("Both transactions must exist");
+  if (out.id === inn.id) throw new Error("Pick two different transactions");
+  if (out.account_id === inn.account_id) throw new Error("A transfer is between two different accounts");
+  if (!(out.amount_minor < 0 && inn.amount_minor > 0)) {
+    throw new Error(`#${outId} must be money out (negative) and #${inId} money in (positive)`);
+  }
+  // Re-linking would leave the old partner marked as a transfer with no other side.
+  for (const t of [out, inn]) {
+    if (t.transfer_id) {
+      const partner = sqlite.prepare(`SELECT id FROM transactions WHERE transfer_id = ? AND id != ?`).get(t.transfer_id, t.id) as
+        | { id: number }
+        | undefined;
+      throw new Error(`#${t.id} is already linked${partner ? ` to #${partner.id}` : ""}. Unlink it first.`);
+    }
+  }
+  const tid = crypto.randomUUID();
+  return atomic(() => {
+    sqlite.prepare(`UPDATE transactions SET transfer_id = ? WHERE id IN (?, ?)`).run(tid, outId, inId);
+    recordAudit({
+      actor,
+      action: "link_transfer",
+      summary: `Linked transactions #${outId} and #${inId} as a transfer`,
+      undo: [outId, inId].map((id) => ({ sql: `UPDATE transactions SET transfer_id = NULL WHERE id = ?`, params: [id] })),
+      guards: [transferGuard(outId, inId)],
+    });
+    return tid;
+  });
+}
+
+/** Undo of a link/unlink requires both sides to still be in the same transfer state. */
+function transferGuard(...ids: number[]): Guard {
+  return {
+    label: `the transfer link on #${ids.join(" and #")}`,
+    sql: `SELECT json_group_array(json_array(id, transfer_id)) AS state
+          FROM (SELECT id, transfer_id FROM transactions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id)`,
+    params: [JSON.stringify(ids)],
+  };
+}
+
+export function unlinkTransfer(transactionId: number, actor: Actor) {
+  const sqlite = getSqlite();
+  const row = sqlite.prepare(`SELECT transfer_id FROM transactions WHERE id = ?`).get(transactionId) as
+    | { transfer_id: string | null }
+    | undefined;
+  if (!row?.transfer_id) return;
+  const ids = sqlite.prepare(`SELECT id FROM transactions WHERE transfer_id = ?`).all(row.transfer_id) as { id: number }[];
+  atomic(() => {
+    sqlite.prepare(`UPDATE transactions SET transfer_id = NULL WHERE transfer_id = ?`).run(row.transfer_id);
+    recordAudit({
+      actor,
+      action: "unlink_transfer",
+      summary: `Unlinked transfer on #${transactionId}`,
+      undo: ids.map((r) => ({ sql: `UPDATE transactions SET transfer_id = ? WHERE id = ?`, params: [row.transfer_id, r.id] })),
+      guards: [transferGuard(...ids.map((r) => r.id))],
+    });
+  });
+}
+
+/**
+ * Suggests transfer pairs: an outflow in one account and an inflow of the same size in another
+ * account within `days` days. Cross-currency moves (CAD→USD) are matched approximately (±3%).
+ */
+export function findTransferCandidates(days = 4, limit = 100) {
+  return getSqlite()
+    .prepare(
+      `SELECT o.id AS out_id, o.date AS out_date, o.amount_minor AS out_amount, o.currency AS out_currency, oa.name AS out_account, o.description_raw AS out_description,
+              i.id AS in_id, i.date AS in_date, i.amount_minor AS in_amount, i.currency AS in_currency, ia.name AS in_account, i.description_raw AS in_description
+       FROM transactions o
+       -- A plain date range (not julianday) so the date index narrows the pairs to compare.
+       JOIN transactions i ON i.date BETWEEN date(o.date, :before) AND date(o.date, :after)
+         AND i.account_id != o.account_id AND i.amount_minor > 0 AND i.transfer_id IS NULL
+         AND (
+           (i.currency = o.currency AND i.amount_minor = -o.amount_minor)
+           OR (i.currency != o.currency AND abs(try_to_ccy(-o.amount_minor, o.currency, i.currency, o.date) - i.amount_minor) <= 0.03 * i.amount_minor)
+         )
+       JOIN accounts oa ON oa.id = o.account_id
+       JOIN accounts ia ON ia.id = i.account_id
+       WHERE o.amount_minor < 0 AND o.transfer_id IS NULL
+       ORDER BY o.date DESC LIMIT :limit`,
+    )
+    .all({ before: `-${Math.trunc(days)} days`, after: `+${Math.trunc(days)} days`, limit });
+}
+
+export function addToGroup(groupId: number, transactionIds: number[], actor: Actor) {
+  const sqlite = getSqlite();
+  const group = sqlite.prepare(`SELECT name FROM groups WHERE id = ?`).get(groupId) as { name: string } | undefined;
+  if (!group) throw new Error(`No group ${groupId}`);
+  const undo: UndoOp[] = [];
+  return atomic(() => {
+    const ins = sqlite.prepare(`INSERT OR IGNORE INTO transaction_groups (transaction_id, group_id) VALUES (?, ?)`);
+    for (const id of transactionIds) {
+      if (ins.run(id, groupId).changes) {
+        undo.push({ sql: `DELETE FROM transaction_groups WHERE transaction_id = ? AND group_id = ?`, params: [id, groupId] });
+      }
+    }
+    const added = undo.map((u) => u.params[0] as number);
+    recordAudit({
+      actor,
+      action: "add_to_group",
+      summary: `Added ${undo.length} transaction(s) to "${group.name}"`,
+      undo,
+      guards: [groupGuard(`"${group.name}"`, groupId, added)],
+    });
+    return { added: undo.length };
+  });
+}
+
+/**
+ * Undo of adding to / removing from a group requires the same transactions to still exist and
+ * still be in (or out of) the group: e.g. not once their import was undone.
+ */
+function groupGuard(label: string, groupId: number, ids: number[]): Guard {
+  return {
+    label: `${label} (its transactions were changed since)`,
+    sql: `SELECT (SELECT json_group_array(id) FROM (SELECT id FROM transactions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id)) AS present,
+                 (SELECT json_group_array(transaction_id) FROM (SELECT transaction_id FROM transaction_groups
+                    WHERE group_id = ? AND transaction_id IN (SELECT value FROM json_each(?)) ORDER BY transaction_id)) AS members`,
+    params: [JSON.stringify(ids), groupId, JSON.stringify(ids)],
+  };
+}
+
+export function removeFromGroup(groupId: number, transactionIds: number[], actor: Actor) {
+  const sqlite = getSqlite();
+  const group = sqlite.prepare(`SELECT name FROM groups WHERE id = ?`).get(groupId) as { name: string } | undefined;
+  if (!group) throw new Error(`No group ${groupId}`);
+  const undo: UndoOp[] = [];
+  return atomic(() => {
+    const del = sqlite.prepare(`DELETE FROM transaction_groups WHERE transaction_id = ? AND group_id = ?`);
+    for (const id of transactionIds) {
+      if (del.run(id, groupId).changes) {
+        undo.push({ sql: `INSERT OR IGNORE INTO transaction_groups (transaction_id, group_id) VALUES (?, ?)`, params: [id, groupId] });
+      }
+    }
+    const removed = undo.map((u) => u.params[0] as number);
+    recordAudit({
+      actor,
+      action: "remove_from_group",
+      summary: `Removed ${undo.length} transaction(s) from "${group.name}"`,
+      undo,
+      guards: [groupGuard(`"${group.name}"`, groupId, removed)],
+    });
+    return { removed: undo.length };
+  });
+}
+
+/** Adds a single transaction by hand (cash spending, a transaction missing from a statement). */
+export function createManualTransaction(
+  input: {
+    accountId: number;
+    date: string;
+    amountMinor: number;
+    description: string;
+    categoryId?: number | null;
+    notes?: string | null;
+    /** Defaults to the card's holder, else the account's owner (joint if the account is joint). */
+    personId?: number | null;
+    /** Last 4 digits of the card used, for accounts with several cards. */
+    cardLast4?: string | null;
+  },
+  actor: Actor,
+) {
+  const sqlite = getSqlite();
+  const acc = sqlite.prepare(`SELECT currency, owner_person_id FROM accounts WHERE id = ?`).get(input.accountId) as
+    | { currency: string; owner_person_id: number | null }
+    | undefined;
+  if (!acc) throw new Error(`No account ${input.accountId}`);
+  const desc = input.description.replace(/\s+/g, " ").trim();
+  const last4 = normalizeLast4(input.cardLast4);
+  const cardHolder = last4
+    ? (sqlite.prepare(`SELECT person_id FROM cards WHERE account_id = ? AND last4 = ?`).get(input.accountId, last4) as
+        | { person_id: number | null }
+        | undefined)
+    : undefined;
+  return atomic(() => {
+    const id = Number(
+      sqlite
+        .prepare(
+          `INSERT INTO transactions (account_id, date, amount_minor, currency, description_raw, category_id, notes, person_id, card_last4, fingerprint)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.accountId,
+          input.date,
+          input.amountMinor,
+          acc.currency,
+          desc,
+          input.categoryId ?? null,
+          input.notes ?? null,
+          input.personId === undefined ? (cardHolder?.person_id ?? acc.owner_person_id) : input.personId,
+          last4,
+          fingerprint(input.accountId, input.date, input.amountMinor, desc),
+        ).lastInsertRowid,
+    );
+    recordAudit({
+      actor,
+      action: "create_transaction",
+      summary: `Added transaction "${desc}" ${(input.amountMinor / 100).toFixed(2)} on ${input.date}`,
+      undo: [{ sql: `DELETE FROM transactions WHERE id = ?`, params: [id] }],
+      // Not once it has been edited, linked as a transfer or added to a trip: undo those first.
+      guards: [transactionsGuard(`transaction #${id}`, "id", id)],
+  });
+  return id;
+  });
+}

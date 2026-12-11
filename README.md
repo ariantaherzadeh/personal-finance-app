@@ -1,0 +1,153 @@
+# Personal finance
+
+Built for cross-border households with money in both the US and Canada: everyday banking in one country, accounts, cards, a mortgage or a rental property in the other. The app puts all of it in one place, totalled in US dollars by default or Canadian dollars at the flip of a switch.
+
+A local, AI-first personal finance app. You download statements (CSV, Excel, PDF) from your banks, cards and lenders; Claude turns them into transactions; the app checks them against the file before anything is saved. Canadian and US accounts in CAD and USD. Totals across every account are shown in US dollars; switch the app to Canadian dollars from the sidebar.
+
+Everything runs on your laptop. Data lives in `data/` (a SQLite file plus a copy of every statement and file you gave Claude) and is git-ignored.
+
+## Run it
+
+```bash
+npm install
+npm run dev          # http://localhost:3000
+```
+
+The app has no login, so it only listens on this computer (`127.0.0.1`); other devices on your network can't open it. Don't remove `-H 127.0.0.1` from the scripts.
+
+To try it with sample data first (kept separately in `.demo-data/`, never your real data):
+
+```bash
+npm run demo:seed
+npm run demo         # http://localhost:3100
+```
+
+## Why Claude Code
+
+Claude Code is the app's AI, and it's used two ways:
+
+- **Reading statements.** Every bank formats its files differently, so instead of a parser per bank, Claude reads the file and the app checks its work (below). A new bank's statement needs no new code.
+- **Working with your data.** Through the app's MCP server Claude can answer questions, categorize, make rules, and import, with every change logged and undoable.
+
+It runs on your Claude subscription, with no API key. The app itself only downloads exchange rates and metal prices; your data stays on this computer.
+
+## Importing statements
+
+Imports run through Claude Code, so they use your Claude subscription and need no API key. Open Claude Code in this folder and ask, e.g. *"Import ~/Downloads/amex-nov.pdf into my Amex account"*. Claude reads the file and hands its rows to the app's MCP server. The app checks them and leaves the import **staged** on the Import page until you review and commit it.
+
+### What gets checked
+
+Every parse is checked deterministically before it can be committed:
+
+| Check | Catches |
+| --- | --- |
+| Each amount appears in the row it came from (CSV/Excel) | Mistyped or invented amounts |
+| Every row with a date and an amount is either imported or explained | Dropped rows |
+| Opening balance + transactions = closing balance | Missing rows, flipped signs (PDFs especially) |
+| Running balances follow from the amounts | Out-of-order or wrong rows |
+| Dates are valid and inside the statement period, currency matches the account | Wrong year, wrong account |
+
+Rows already in the account (overlapping statements) are flagged as duplicates and skipped. The same file can't be imported twice.
+
+### Your original files
+
+Every statement Claude stages is copied to `data/statements/<account name>/<last day it covers> <original name>`, e.g. `data/statements/Amex Cobalt/2025-11-30 amex-nov.pdf`. Anything else you hand Claude (a statement you won't import, a receipt, a tax slip) goes to `data/statements/Other/` when Claude keeps it. The same file is only kept once. The **Files** page lists them all, and each import has an **Open original** link. Statements imported before this existed stay in `data/files/` and open from their import.
+
+### Reviewing an import
+
+Before anything is saved, each row gets its values (category, description, who, property, notes, and whether it's a transfer) from three places, in this order of precedence:
+
+1. **You.** Whatever you change on the review page stays, whatever rules or Claude say.
+2. **Rules** (Categories & rules). A rule is a decision you've made: it matches on description text, and optionally an account, money in or out, and an amount range. It can set the category, a description, who, the property and a note. A transfer category (e.g. Credit Card Payment) makes matches a transfer.
+3. **Claude.** For everything rules don't cover, Claude suggests values from how you've handled similar transactions before, with a short reason and how sure it is. When it can't tell, for example an e-transfer that may be to your own account or to someone else, it marks the row **needs your input** instead of guessing.
+
+Transfers between your own accounts are neither income nor spending. If the other side is already saved (e.g. the chequing payment to your Visa), the row is linked to it. If it isn't yet, the row gets a transfer category; when the other statement arrives later, its row is offered as the other side.
+
+The review page lists every row oldest first, so you can go through the period in the order it happened. Same-day rows keep the order they happened in. Change anything per row and press Save. Commit saves exactly what's on the page.
+
+## Conventions
+
+- Money is stored as integer cents. Each amount has its currency.
+- Signs are from your point of view: **negative = money out or new debt**, positive = money in or debt paid down. Credit cards, loans and mortgages have negative balances, and net worth is the sum of all balances.
+- Each transaction keeps its statement text exactly as imported. Click a transaction to give it your own description (shown instead of the statement text; clear it to go back) and write notes of any length.
+- An account's balance = the latest known balance (from a statement or entered by hand) + transactions since.
+- Things without statements: a car or house is an asset account (type vehicle / property) whose value you update by hand ("Record a balance"). Physical gold, silver, platinum and palladium are tracked by quantity instead: add one under Accounts → Gold and other metals with what you hold now (and optionally what it cost). Tracking starts that day, at that day's market price (from [gold-api.com](https://gold-api.com), whole US dollars per troy ounce, converted at the Bank of Canada rate) × quantity × purity, and follows the price every day after; there's no earlier history. Record later purchases and sales on its page. Its page shows cost (average price paid) and gain. The bank withdrawal that paid for metal is a transfer, not spending.
+- Link transfers between your own accounts (e.g. paying a credit card) so they don't count as income or spending. The Transactions page suggests pairs.
+- Currency conversion uses the Bank of Canada's daily USD/CAD rates, downloaded automatically when the app or the MCP server starts and every few hours after. Each conversion uses the rate for that day, or the closest earlier business day. There is no fallback rate, so the first start needs an internet connection.
+
+## People and shared accounts
+
+Every account and every transaction is tagged with whose it is: one person in the household, or joint. A new install starts with nobody: add your household under Settings → People (the Overview reminds you).
+
+- **Account owner**: whose account it is. A bank account you share is one joint account.
+- **Transaction owner**: whose spending it is, set separately on each transaction. On a joint chequing account, a transaction can still be just one person's.
+- **Second cardholder on a credit card**: still one account (one statement, one balance). List each physical card on the account's page, with its last 4 digits and cardholder. Each transaction records which card was used.
+
+When you import, Claude reads the card's last 4 digits or the cardholder name from the statement when they're printed. The app tags each row with that card and person. Rows without that information get the account's owner; on a joint account they're joint. If a card or name doesn't match, the import review says so. Add the card (or the person's name as printed, under Settings → People), then press **Re-match**.
+
+## Rental property
+
+Tag a property's income and expenses (rent, repairs, property tax, insurance) to the property from the Transactions page. If a transaction is for one unit, say so in its notes, for example "Unit 2". The Rental property page totals each property's income and expenses by category for a year. Detailed rental bookkeeping is meant to happen outside this app.
+
+Track the property's value and its mortgage as accounts (types "property" and "mortgage") so they count in net worth.
+
+## Database updates and backups
+
+When a new version of the app changes the database structure, the update is applied the next time the app starts.
+
+- **Automatic backup:** before applying any update, the app copies your whole database to `data/backups/finance-<time>-before-<update>.db`. Backups are never deleted automatically.
+- **Restore:** stop the app, then copy the backup over `data/finance.db`. Delete `finance.db-wal` and `finance.db-shm` if they're there. Run the matching older version of the app (the backup's name says which update it predates).
+- **Preview an update:** `npm run db:check` runs pending updates on a temporary copy of `data/` and lists row counts and money totals per account before and after. Your database isn't changed, and the copy is deleted afterwards.
+- **Safety checks:** each update runs all-or-nothing. Afterwards the app checks that no row points at a missing one, and won't start if any does.
+
+## Claude access (MCP)
+
+`src/mcp/server.mts` is an MCP server over the same code the UI uses. It's registered for Claude Code in `.mcp.json`, so Claude Code opened in this folder has it automatically (approve it on first use).
+
+- **Read:** `get_schema`, `query_sql` (read-only connection, with a `to_ccy()` SQL function for currency conversion), plus ready-made reports: `net_worth`, `cashflow`, `spending_by_category`, `group_totals`, `budget_status`.
+- **Write:** `import_context` / `suggest_import_rows` (Claude's suggestions on a staged import), `create_rule` / `delete_rule`, `bulk_categorize` (dry run by default, can save a rule), `update_transactions`, `create_group` / `add_to_group`, `link_transfer`, `set_balance`, `create_account`, `add_metal_holding` / `record_metal_trade`, `stage_statement` / `commit_import`, and more.
+- Every write is recorded in the audit log (Settings & history) and can be undone there or with `undo_change`. Undo refuses if what it would touch was changed afterwards (say you edited a transaction from an import you now want to undo); undo the later change first.
+
+To add it to Claude Desktop, put this in `~/Library/Application Support/Claude/claude_desktop_config.json` (use your own path):
+
+```json
+{
+  "mcpServers": {
+    "finance": {
+      "command": "npx",
+      "args": ["tsx", "--tsconfig", "/ABSOLUTE/PATH/personal-finance-app/tsconfig.json",
+               "/ABSOLUTE/PATH/personal-finance-app/src/mcp/server.mts"]
+    }
+  }
+}
+```
+
+## Project layout
+
+```
+src/db/            schema (Drizzle), connection, migrations runner, default categories
+src/lib/import/    file reading, validation, review suggestions, staging/commit
+src/lib/services/  accounts, transactions, people, rules, metals, categories/groups/properties/budgets, reports
+src/lib/fx.ts      USD/CAD rates and the to_ccy() SQL function
+src/lib/metals.ts  metal prices and valuation
+src/lib/files.ts   kept statements and files (data/statements/)
+src/lib/audit.ts   change log and undo
+src/mcp/           MCP server for Claude (tools, schema docs for query_sql)
+src/app/           Next.js pages, server actions, the USD/CAD display setting
+scripts/           demo seed, migration check
+drizzle/           SQL migrations (applied automatically on start)
+tests/             tests against temporary databases
+```
+
+## Development
+
+```bash
+npm test             # pipeline and MCP tests against a temp database
+npm run typecheck
+npm run lint
+npm run db:generate  # after editing src/db/schema.ts, then commit the new migration
+```
+
+The repository is public, so personal details never go in it. `npm install` turns on a git hook that blocks any commit containing a word from `.private-words`: a git-ignored list (one word per line) of your own names, street, employer and so on. Context about you for Claude Code goes in `CLAUDE.local.md`, also git-ignored. Examples and tests use a fictional household, Alex and Sam.
+
+Back up by copying the `data/` folder.

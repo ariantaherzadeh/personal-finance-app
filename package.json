@@ -1,0 +1,45 @@
+{
+  "name": "personal-finance-app",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1",
+    "lint": "eslint src tests scripts",
+    "test": "tsx --test tests/*.test.mts",
+    "mcp": "tsx src/mcp/server.mts",
+    "db:generate": "drizzle-kit generate",
+    "db:check": "tsx scripts/check-migration.mts",
+    "typecheck": "tsc --noEmit",
+    "demo:seed": "tsx scripts/seed-demo.mts",
+    "demo": "FINANCE_DATA_DIR=./.demo-data NEXT_DIST_DIR=.next/demo next dev -H 127.0.0.1 -p 3100",
+    "prepare": "git config core.hooksPath .githooks",
+    "check:private": "tsx scripts/check-private.mts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "next": "16.5.1",
+    "papaparse": "^5.7.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^20",
+    "@types/papaparse": "^5.5.2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.1",
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5"
+  }
+}
