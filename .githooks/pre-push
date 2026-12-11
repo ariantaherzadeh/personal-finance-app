@@ -1,0 +1,4 @@
+#!/bin/sh
+# Blocks a push if any commit being sent contains a word from .private-words (see scripts/check-private.mts).
+# git passes the refs being pushed on stdin; the script reads them.
+exec npx --no-install tsx scripts/check-private.mts --push

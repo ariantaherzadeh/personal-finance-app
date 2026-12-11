@@ -27,8 +27,8 @@ Local-only Next.js 16 + SQLite (better-sqlite3, Drizzle) app. See README.md for 
   household "Alex" and "Sam" with made-up card numbers and places.
 - Details about the person you're working with, when there are any, are in `CLAUDE.local.md` (git-ignored). Use them
   to understand what they need; never copy them into a tracked file or a commit message.
-- A pre-commit hook (`scripts/check-private.mts`) blocks commits that contain any word listed in `.private-words`
-  (git-ignored, one word per line). Don't bypass it with `--no-verify`.
+- Git hooks (`.githooks/`, running `scripts/check-private.mts`) block a commit, a commit message or a push that
+  contains any word listed in `.private-words` (git-ignored, one word per line). Don't bypass them with `--no-verify`.
 
 ## Decisions already made (don't reverse without asking)
 
