@@ -85,6 +85,12 @@ Every account and every transaction is tagged with whose it is: one person in th
 
 When you import, Claude reads the card's last 4 digits or the cardholder name from the statement when they're printed. The app tags each row with that card and person. Rows without that information get the account's owner; on a joint account they're joint. If a card or name doesn't match, the import review says so. Add the card (or the person's name as printed, under Settings → People), then press **Re-match**.
 
+## Subscriptions
+
+The Subscriptions page lists recurring charges: streaming, software, phone, gym, insurance. The app looks through your transactions for charges that repeat on a schedule (weekly to yearly) at about the same amount, grouped by their statement text with numbers left out. It suggests each one, and you choose **It's a subscription** or **Not a subscription**. When you stop one, mark it **I cancelled it**. It stays listed, and the page warns you if it charges again. Totals per month and per year are shown in the currency chosen in the sidebar.
+
+A yearly charge needs two years of history before the app can spot it. To track one sooner, open the transaction and choose **Track as a subscription**. The charges remain ordinary transactions, so categorize and budget them as usual. Claude can do the same with `list_subscriptions` and `set_subscription`.
+
 ## Rental property
 
 Tag a property's income and expenses (rent, repairs, property tax, insurance) to the property from the Transactions page. If a transaction is for one unit, say so in its notes, for example "Unit 2". The Rental property page totals each property's income and expenses by category for a year. Detailed rental bookkeeping is meant to happen outside this app.
@@ -104,8 +110,8 @@ When a new version of the app changes the database structure, the update is appl
 
 `src/mcp/server.mts` is an MCP server over the same code the UI uses. It's registered for Claude Code in `.mcp.json`, so Claude Code opened in this folder has it automatically (approve it on first use).
 
-- **Read:** `get_schema`, `query_sql` (read-only connection, with a `to_ccy()` SQL function for currency conversion), plus ready-made reports: `net_worth`, `cashflow`, `spending_by_category`, `group_totals`, `budget_status`.
-- **Write:** `import_context` / `suggest_import_rows` (Claude's suggestions on a staged import), `create_rule` / `delete_rule`, `bulk_categorize` (dry run by default, can save a rule), `update_transactions`, `create_group` / `add_to_group`, `link_transfer`, `set_balance`, `create_account`, `add_metal_holding` / `record_metal_trade`, `stage_statement` / `commit_import`, and more.
+- **Read:** `get_schema`, `query_sql` (read-only connection, with a `to_ccy()` SQL function for currency conversion), plus ready-made reports: `net_worth`, `cashflow`, `spending_by_category`, `group_totals`, `budget_status`, `list_subscriptions`.
+- **Write:** `import_context` / `suggest_import_rows` (Claude's suggestions on a staged import), `create_rule` / `delete_rule`, `bulk_categorize` (dry run by default, can save a rule), `update_transactions`, `create_group` / `add_to_group`, `link_transfer`, `set_balance`, `create_account`, `add_metal_holding` / `record_metal_trade`, `set_subscription`, `stage_statement` / `commit_import`, and more.
 - Every write is recorded in the audit log (Settings & history) and can be undone there or with `undo_change`. Undo refuses if what it would touch was changed afterwards (say you edited a transaction from an import you now want to undo); undo the later change first.
 
 To add it to Claude Desktop, put this in `~/Library/Application Support/Claude/claude_desktop_config.json` (use your own path):
@@ -127,7 +133,7 @@ To add it to Claude Desktop, put this in `~/Library/Application Support/Claude/c
 ```
 src/db/            schema (Drizzle), connection, migrations runner, default categories
 src/lib/import/    file reading, validation, review suggestions, staging/commit
-src/lib/services/  accounts, transactions, people, rules, metals, categories/groups/properties/budgets, reports
+src/lib/services/  accounts, transactions, people, rules, metals, subscriptions, categories/groups/properties/budgets, reports
 src/lib/fx.ts      USD/CAD rates and the to_ccy() SQL function
 src/lib/metals.ts  metal prices and valuation
 src/lib/files.ts   kept statements and files (data/statements/)

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { updateTransactionAction } from "@/app/actions";
+import { trackTransactionSubscriptionAction, updateTransactionAction } from "@/app/actions";
 import { ActionForm, Field } from "@/components/forms";
 import { Card, Money, PageHeader } from "@/components/ui";
 import { listCategories, listProperties } from "@/lib/services/catalog";
 import { listPeople } from "@/lib/services/people";
+import { CADENCES } from "@/lib/services/subscriptions";
 import { getTransaction } from "@/lib/services/transactions";
 
 export default async function TransactionPage({ params }: PageProps<"/transactions/[id]">) {
@@ -74,6 +75,20 @@ export default async function TransactionPage({ params }: PageProps<"/transactio
             <p className="font-mono text-sm break-words">{t.description_raw}</p>
             <p className="mt-2 text-xs text-muted">The original text, as imported. It never changes.</p>
           </Card>
+          {t.amount_minor < 0 && !t.transfer_id && (
+            <Card title="Subscription">
+              <p className="text-xs text-muted">
+                A charge that repeats? Track it, and every charge with the same statement text, on the{" "}
+                <Link href="/subscriptions" className="underline">Subscriptions</Link> page.
+              </p>
+              <ActionForm action={trackTransactionSubscriptionAction} submitLabel="Track as a subscription" className="mt-2 space-y-2">
+                <input type="hidden" name="transaction_id" value={t.id} />
+                <select name="cadence" defaultValue="monthly" className="w-full">
+                  {CADENCES.map((c) => <option key={c} value={c}>{c === "biweekly" ? "every 2 weeks" : c}</option>)}
+                </select>
+              </ActionForm>
+            </Card>
+          )}
           <Card title="Details">
             <dl className="space-y-1.5 text-sm">
               {facts.map(([k, v]) => (

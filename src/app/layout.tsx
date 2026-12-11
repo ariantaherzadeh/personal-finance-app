@@ -21,6 +21,7 @@ const NAV = [
   { href: "/import", label: "Import" },
   { href: "/files", label: "Files" },
   { href: "/budgets", label: "Budgets" },
+  { href: "/subscriptions", label: "Subscriptions" },
   { href: "/groups", label: "Trips & groups" },
   { href: "/properties", label: "Rental property" },
   { href: "/categories", label: "Categories & rules" },

@@ -98,7 +98,17 @@ add(amex.id, d("2025-11-09"), -86.12, "UBER EATS TORONTO");
 add(amex.id, d("2025-11-20"), -23.4, "UBER EATS TORONTO", undefined, "7350");
 add(amex.id, d("2025-12-03"), -64.2, "SHOPPERS DRUG MART #812", "Pharmacy", "7350");
 add(amex.id, d("2025-12-02"), -145.88, "LOBLAWS #123 TORONTO", "Groceries");
-add(amex.id, d("2025-12-04"), -16.99, "NETFLIX.COM", "Software & Streaming");
+// Recurring charges for the Subscriptions page: two confirmed, one cancelled, the rest left as suggestions.
+for (const m of ["10", "11", "12"]) {
+  add(amex.id, d(`2025-${m}-04`), -16.99, `NETFLIX.COM 866-579-71${m}`, "Software & Streaming");
+  add(chase.id, d(`2025-${m}-11`), -11.99, "SPOTIFY USA", "Software & Streaming");
+  add(chequing.id, d(`2025-${m}-18`), -65, "ROGERS WIRELESS PAYMENT", "Phone");
+}
+for (const m of ["10", "11", "12"]) add(chase.id, d(`2025-${m}-02`), -45, "IRONWORKS GYM BROOKLYN", "Fitness");
+const subs = await import("../src/lib/services/subscriptions");
+subs.setSubscription({ key: "NETFLIX.COM", status: "active", name: "Netflix" }, "system");
+subs.setSubscription({ key: "ROGERS WIRELESS PAYMENT", status: "active", name: "Rogers phone" }, "system");
+subs.setSubscription({ key: "IRONWORKS GYM BROOKLYN", status: "cancelled", name: "Ironworks gym" }, "system");
 const pay = add(amex.id, d("2025-11-28"), 450, "PAYMENT RECEIVED - THANK YOU");
 const payOut = add(chequing.id, d("2025-11-28"), -450, "AMEX BILL PAYMENT");
 add(chase.id, d("2025-12-01"), 5200, "DIRECT DEP ACME US PAYROLL", "Salary");

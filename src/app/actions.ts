@@ -15,6 +15,7 @@ import { updateStagedRow } from "@/lib/import/review";
 import { toMinor } from "@/lib/money";
 import { addCard, createAccount, removeCard, setAccountArchived, setBalanceSnapshot, updateAccount } from "@/lib/services/accounts";
 import { createPerson, setPersonAliases } from "@/lib/services/people";
+import { keyForTransaction, setSubscription, type Cadence, type SubscriptionStatus } from "@/lib/services/subscriptions";
 import { createCategory, createGroup, createProperty, setBudget } from "@/lib/services/catalog";
 import {
   addToGroup,
@@ -464,4 +465,38 @@ export async function setDisplayCurrencyAction(formData: FormData) {
   const ccy = formData.get("ccy") === "CAD" ? "CAD" : "USD";
   (await cookies()).set(DISPLAY_CURRENCY_COOKIE, ccy, { path: "/", maxAge: 60 * 60 * 24 * 365 * 10, sameSite: "lax", httpOnly: true });
   revalidatePath("/", "layout");
+}
+
+// ---------- Subscriptions ----------
+
+/** Confirms, cancels, dismisses or forgets a recurring charge (by key), optionally renaming it or setting how often it charges. */
+export async function setSubscriptionAction(_: ActionState, f: FormData): Promise<ActionState> {
+  try {
+    const cadence = str(f, "cadence");
+    setSubscription(
+      {
+        key: str(f, "key")!,
+        status: str(f, "status") as SubscriptionStatus | "clear",
+        ...(f.has("name") ? { name: str(f, "name") } : {}),
+        ...(f.has("cadence") ? { cadence: (cadence as Cadence) ?? null } : {}),
+      },
+      "ui",
+    );
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  refresh();
+  return { message: "Saved" };
+}
+
+/** Tracks the charges like this transaction as a subscription (for one the app didn't spot, e.g. a yearly charge). */
+export async function trackTransactionSubscriptionAction(_: ActionState, f: FormData): Promise<ActionState> {
+  try {
+    const cadence = str(f, "cadence") as Cadence | undefined;
+    setSubscription({ key: keyForTransaction(num(f, "transaction_id")!), status: "active", cadence: cadence ?? null }, "ui");
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  refresh();
+  return { message: "Added to Subscriptions" };
 }
