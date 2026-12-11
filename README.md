@@ -101,10 +101,12 @@ Track the property's value and its mortgage as accounts (types "property" and "m
 
 When a new version of the app changes the database structure, the update is applied the next time the app starts.
 
-- **Automatic backup:** before applying any update, the app copies your whole database to `data/backups/finance-<time>-before-<update>.db`. Backups are never deleted automatically.
+- **Backup before an update:** before applying any update, the app copies your whole database to `data/backups/finance-<time>-before-<update>.db`. These are never deleted automatically.
+- **Daily backup:** the first time the app or Claude's `finance` connection opens the database each day, it copies it to `data/backups/daily/finance-<date>.db`. The newest 30 daily copies are kept, plus the first copy of every month, kept for good. They protect against a mistake you notice later or a deleted file. A backup that fails never stops the app; it's tried again later. To keep a copy off this computer too, include `data/backups/` in Time Machine or another backup.
 - **Restore:** stop the app, then copy the backup over `data/finance.db`. Delete `finance.db-wal` and `finance.db-shm` if they're there. Run the matching older version of the app (the backup's name says which update it predates).
 - **Preview an update:** `npm run db:check` runs pending updates on a temporary copy of `data/` and lists row counts and money totals per account before and after. Your database isn't changed, and the copy is deleted afterwards.
 - **Safety checks:** each update runs all-or-nothing. Afterwards the app checks that no row points at a missing one, and won't start if any does.
+- **Out-of-date copies stop:** the web app and Claude's `finance` connection run separately. If one restarts with a newer version and updates the database, the other refuses to read or write until it's restarted too (stop and start the app; reconnect the `finance` server in Claude Code), so old code never writes to a newer structure.
 
 ## Claude access (MCP)
 

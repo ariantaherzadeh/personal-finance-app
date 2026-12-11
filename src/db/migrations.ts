@@ -8,11 +8,15 @@ type JournalEntry = { idx: number; when: number; tag: string };
 /** Migrations in `folder` that this database hasn't applied yet (Drizzle applies those newer than its last one). */
 export function pendingMigrations(sqlite: Database.Database, folder: string): string[] {
   const journal = JSON.parse(fs.readFileSync(path.join(folder, "meta", "_journal.json"), "utf8")) as { entries: JournalEntry[] };
-  const hasTable = sqlite.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'`).get();
-  const last = hasTable
-    ? ((sqlite.prepare(`SELECT max(created_at) AS t FROM __drizzle_migrations`).get() as { t: number | null }).t ?? 0)
-    : 0;
+  const last = appliedVersion(sqlite);
   return journal.entries.filter((e) => e.when > last).map((e) => e.tag);
+}
+
+/** The newest database update applied (its journal timestamp); 0 for a new database. */
+export function appliedVersion(sqlite: Database.Database): number {
+  const hasTable = sqlite.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'`).get();
+  if (!hasTable) return 0;
+  return Number((sqlite.prepare(`SELECT max(created_at) AS t FROM __drizzle_migrations`).get() as { t: number | null }).t ?? 0);
 }
 
 /** True if the database already holds tables (so there is something to lose). */
@@ -34,6 +38,6 @@ export function backupBeforeMigrate(sqlite: Database.Database, dbPath: string, f
   const file = path.join(dir, `finance-${stamp}-before-${pending[0]}.db`);
   // VACUUM INTO writes a consistent copy, including anything still in the WAL file.
   sqlite.prepare(`VACUUM INTO ?`).run(file);
-  console.log(`[finance] Backed up the database before ${pending.length} update(s) (${pending.join(", ")}): ${file}`);
+  console.error(`[finance] Backed up the database before ${pending.length} update(s) (${pending.join(", ")}): ${file}`);
   return file;
 }

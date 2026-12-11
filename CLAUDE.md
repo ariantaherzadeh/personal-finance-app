@@ -46,13 +46,13 @@ Local-only Next.js 16 + SQLite (better-sqlite3, Drizzle) app. See README.md for 
 - All business logic lives in `src/lib/` and is shared by the UI (`src/app/actions.ts`) and the MCP server (`src/mcp/server.mts`). Never put logic in only one of them.
 - Every write goes through a service function that runs inside `atomic()` and calls `recordAudit` with undo ops, plus guards describing what it changed (undo refuses if they no longer match). New write paths must do the same. Exception: staged import rows are a draft and edits to them aren't logged; committing them is.
 - Money: integer cents (`*_minor`), owner's sign convention (negative = out / debt). Convert with `toMinor()`; never store floats. Exceptions: `fx_rates.rate` is a REAL rate, and `market_prices.price_usd` is whole US dollars per troy ounce (INTEGER); a value computed from them is rounded to cents before it's stored or added up.
-- Schema change: edit `src/db/schema.ts`, run `npm run db:generate`, commit the migration in `drizzle/`. Migrations run on startup, after an automatic backup to `data/backups/` (`src/db/migrations.ts`).
+- Schema change: edit `src/db/schema.ts`, run `npm run db:generate`, commit the migration in `drizzle/`. Migrations run on startup, after an automatic backup to `data/backups/` (`src/db/migrations.ts`). There's also a daily backup to `data/backups/daily/` (`src/db/backups.ts`), and a process whose code is older than the database refuses to use it (`OutdatedAppError` in `src/db/client.ts`).
 - `data/` is the user's real financial data: never read, modify, or delete it unless the user asks. Use `.demo-data/` (`npm run demo:seed`) or tests' temp dirs for experiments.
 - Run `npm test`, `npm run typecheck` and `npm run lint` before calling work done.
 - `main` is protected on GitHub: no direct or force pushes. Work on a branch, push it, and open a pull request to merge.
 - Check UI changes in the demo app (`npm run demo:seed`, then the `finance-demo` launch config, port 3100), not on real
   data. The real app is the `finance` config on port 3000.
-- Migrations and the cached DB handle load at process start: restart the app after a migration. After changing MCP
+- Migrations and the cached DB handle load at process start: restart the app after a migration. If the app or the MCP server reports the database was updated by a newer version, restart it (reconnect `finance` for the MCP server). After changing MCP
   tools, the user has to reconnect the `finance` server in Claude Code to see them.
 
 ## Changing the database structure safely
