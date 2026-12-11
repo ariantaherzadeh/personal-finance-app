@@ -31,6 +31,7 @@ const catalog = await import("../lib/services/catalog");
 const people = await import("../lib/services/people");
 const reports = await import("../lib/services/reports");
 const rules = await import("../lib/services/rules");
+const subs = await import("../lib/services/subscriptions");
 const tx = await import("../lib/services/transactions");
 const { CONVENTIONS, runReadOnlyQuery, schemaDescription } = await import("./query");
 
@@ -70,6 +71,10 @@ How to work:
   from the day it's added at that day's market price x quantity x purity, then daily; there's no earlier history. Record later purchases and sales with record_metal_trade, not set_balance. The bank withdrawal
   that paid for it is a transfer (e.g. Transfers › Internal Transfer), not spending. A car or house: an asset account
   (vehicle / property) whose value the user updates now and then with set_balance.
+- Subscriptions (the app's Subscriptions page): recurring charges, grouped by a key made from the statement text. The app
+  suggests charges that repeat on a schedule; the user decides. list_subscriptions shows them; set_subscription records a
+  decision (active / cancelled / ignored) when the user tells you, e.g. "I cancelled Netflix" or "that's not a subscription".
+  The charges stay ordinary transactions: categorize and budget them as usual.
 - Rental property: tag its income and expenses with property_id (update_transactions). If one is for a particular unit,
   say so in the notes (e.g. "Unit 2"); detailed bookkeeping happens outside this app.`;
 
@@ -658,6 +663,31 @@ tool("add_transaction", "Adds a transaction by hand (e.g. cash). Amount uses the
 
 tool("set_budget", "Sets a category's monthly budget (0 removes it). A category has one budget: setting it in one currency replaces one set in the other.", { category: categoryRef, amount: z.number().min(0), currency: z.enum(["CAD", "USD"]) }, (a) =>
   catalog.setBudget(catalog.resolveCategory(a.category).id, toMinor(a.amount), a.currency, "agent"),
+);
+
+tool(
+  "list_subscriptions",
+  "Subscriptions and other recurring charges: active (the user has it), suggested (repeats on a schedule, not decided yet), cancelled, ignored. Each with its key, cadence, latest amount, last and next charge date, and monthly cost in `currency`; plus monthly and yearly totals of active ones.",
+  { currency },
+  (a) => {
+    const r = subs.listSubscriptions(a);
+    const slim = (v: (typeof r.active)[number]) => ({ ...v, charges: v.charges.length, recent_charges: v.charges.slice(0, 3) });
+    return { ...r, active: r.active.map(slim), suggested: r.suggested.map(slim), cancelled: r.cancelled.map(slim), ignored: r.ignored.map(slim) };
+  },
+  { readOnly: true },
+);
+
+tool(
+  "set_subscription",
+  "Records the user's decision about a recurring charge, by its key (from list_subscriptions) or any of its statement texts: active (a subscription they have), cancelled (they stopped it; history is kept), ignored (not a subscription), or clear (forget the decision). Optionally a display name and a cadence (for one the app can't work out, e.g. a yearly charge seen once).",
+  {
+    key: z.string().min(1),
+    status: z.enum(["active", "cancelled", "ignored", "clear"]),
+    name: z.string().optional(),
+    cadence: z.enum(["weekly", "biweekly", "monthly", "quarterly", "yearly"]).optional(),
+    notes: z.string().optional(),
+  },
+  (a) => subs.setSubscription(a, "agent"),
 );
 
 tool("update_fx_rates", "Downloads the latest USD/CAD daily rates from the Bank of Canada now. Rarely needed: rates also update automatically every few hours.", {}, () => updateFxRates());

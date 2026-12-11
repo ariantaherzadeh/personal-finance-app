@@ -57,6 +57,13 @@
       "when": 1796964380175,
       "tag": "0007_friendly_blacklash",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797019086833,
+      "tag": "0008_glorious_grim_reaper",
+      "breakpoints": true
     }
   ]
 }

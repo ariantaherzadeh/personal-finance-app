@@ -298,6 +298,30 @@ export const rules = sqliteTable("rules", {
   createdAt: text("created_at").notNull().default(now),
 });
 
+/**
+ * Recurring charges the user has decided about. Which charges belong to one is worked out from the
+ * transactions themselves (src/lib/services/subscriptions.ts): every charge whose description has this
+ * key. A charge the app spots but nobody has decided about yet has no row; it's shown as a suggestion.
+ */
+export const subscriptions = sqliteTable(
+  "subscriptions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** Normalized statement text (subscriptionKey of description_raw): "NETFLIX COM" for "NETFLIX.COM 866-579-7172". */
+    key: text("key").notNull(),
+    /** What to call it; NULL = the latest charge's description. */
+    name: text("name"),
+    /** active = a subscription you have; cancelled = you stopped it (kept for history); ignored = not a subscription. */
+    status: text("status", { enum: ["active", "cancelled", "ignored"] }).notNull(),
+    /** How often it charges; NULL = worked out from the charges. */
+    cadence: text("cadence", { enum: ["weekly", "biweekly", "monthly", "quarterly", "yearly"] }),
+    notes: text("notes"),
+    createdAt: text("created_at").notNull().default(now),
+    updatedAt: text("updated_at").notNull().default(now),
+  },
+  (t) => [uniqueIndex("subscriptions_key_unique").on(t.key)],
+);
+
 export const properties = sqliteTable("properties", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull().unique(),
