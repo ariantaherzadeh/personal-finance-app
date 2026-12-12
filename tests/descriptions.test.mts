@@ -10,7 +10,7 @@ process.env.FINANCE_ROOT = path.resolve(import.meta.dirname, "..");
 process.env.FINANCE_FX_OFFLINE = "1";
 
 const { createAccount } = await import("../src/lib/services/accounts");
-const { undoAudit, recentAudit } = await import("../src/lib/audit");
+const { recentAudit } = await import("../src/lib/audit");
 const { createManualTransaction, getTransaction, listTransactions, updateTransactions } = await import("../src/lib/services/transactions");
 
 const acc = createAccount({ name: "Visa", type: "credit_card", currency: "CAD", country: "CA" }, "system");
@@ -43,9 +43,9 @@ test("long notes are kept whole, searchable, and blank clears them", () => {
   assert.equal(getTransaction(id)!.notes, null);
 });
 
-test("a rename can be undone from the activity history", () => {
+test("a rename is logged with what it replaced", () => {
   updateTransactions([id], { merchant: "Before" }, "ui");
   updateTransactions([id], { merchant: "After" }, "ui");
-  undoAudit(recentAudit(1)[0].id, "ui");
-  assert.equal(getTransaction(id)!.merchant, "Before");
+  assert.deepEqual(JSON.parse(recentAudit(1)[0].details!).before, { [id]: { merchant: "Before" } });
+  assert.equal(getTransaction(id)!.merchant, "After");
 });

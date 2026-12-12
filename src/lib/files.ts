@@ -64,7 +64,6 @@ export function listStoredFiles(opts: { accountId?: number } = {}): StoredFile[]
  * Keeps a copy of a file under data/statements/: "<account name>/<date> <original name>" (the date
  * is the statement's last day when known, else today), or "Other/..." when it isn't for one
  * account. A file already kept (same contents) isn't copied again; its existing entry is returned.
- * Undo removes the entry; the copy stays on disk.
  */
 export function keepFile(
   input: { fileName: string; bytes: Buffer; accountId?: number | null; periodEnd?: string | null; note?: string | null },
@@ -94,7 +93,7 @@ export function keepFile(
       fs.writeFileSync(abs, input.bytes, { flag: "wx" });
       break;
     }
-    // Left behind by an undone entry: reuse it if it's this same file.
+    // Already on disk without an entry (e.g. from an older version): reuse it if it's this same file.
     if (crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex") === sha256) break;
   }
 
@@ -113,14 +112,6 @@ export function keepFile(
       action: "keep_file",
       summary: `Kept a copy of ${original} in ${folder}/`,
       details: { id, path: rel },
-      undo: [{ sql: `DELETE FROM stored_files WHERE id = ?`, params: [id] }],
-      guards: [
-        {
-          label: `the kept file ${original}`,
-          sql: `SELECT json_array(path, account_id, period_end, note) AS state FROM stored_files WHERE id = ?`,
-          params: [id],
-        },
-      ],
     });
     return { ...getStoredFile(id), already_kept: false };
   });

@@ -12,7 +12,6 @@ process.env.FINANCE_ROOT = path.resolve(import.meta.dirname, "..");
 process.env.FINANCE_FX_OFFLINE = "1";
 
 const { getSqlite } = await import("../src/db/client");
-const { recentAudit, undoAudit } = await import("../src/lib/audit");
 const { createAccount } = await import("../src/lib/services/accounts");
 const { createProperty, resolveCategory } = await import("../src/lib/services/catalog");
 const { createPerson } = await import("../src/lib/services/people");
@@ -151,7 +150,7 @@ describe("transfers", () => {
     assert.throws(() => updateStagedRow(imp, row(imp, "GROCERIES").id, { linkTransactionId: payment }), /same direction/);
   });
 
-  test("commit links both sides, and undo unlinks the earlier one", () => {
+  test("commit links both sides", () => {
     const res = suggestStagedRows(imp, [
       { stagedId: row(imp, "PAYMENT THANK YOU").id, linkTransactionId: payment, categoryId: cat("Credit Card Payment"), confidence: "high", reason: "Same amount left Chequing 2 days earlier" },
     ]);
@@ -161,15 +160,15 @@ describe("transfers", () => {
     assert.ok(card.transfer_id);
     assert.equal(getTransaction(payment)!.transfer_id, card.transfer_id);
 
-    undoAudit(recentAudit(50).find((e) => e.action === "commit_import")!.id, "ui");
-    assert.equal(getTransaction(payment)!.transfer_id, null);
-    assert.equal(getImport(imp).import.status, "staged");
   });
 
   test("commit stops if the other side was linked elsewhere since review", () => {
-    const other = stage(visa, [{ date: "2025-12-04", description: "PAYMENT RECEIVED", amount: 500 }]);
-    updateStagedRow(other, row(other, "PAYMENT RECEIVED").id, { linkTransactionId: payment });
+    const second = createManualTransaction({ accountId: chq, date: "2026-01-02", amountMinor: -300_00, description: "PAYMENT VISA" }, "ui");
+    const first = stage(visa, [{ date: "2026-01-04", description: "PAYMENT RECEIVED", amount: 300 }]);
+    const other = stage(visa, [{ date: "2026-01-05", description: "PAYMENT RECEIVED", amount: 300 }]);
+    updateStagedRow(first, row(first, "PAYMENT RECEIVED").id, { linkTransactionId: second });
+    updateStagedRow(other, row(other, "PAYMENT RECEIVED").id, { linkTransactionId: second });
     commitImport(other, "ui", { force: true });
-    assert.throws(() => commitImport(imp, "ui", { force: true }), /already linked/);
+    assert.throws(() => commitImport(first, "ui", { force: true }), /already linked/);
   });
 });

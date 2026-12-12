@@ -13,7 +13,6 @@ const { getSqlite } = await import("../src/db/client");
 getSqlite()
   .prepare(`INSERT INTO fx_rates (date, base, quote, rate, source) VALUES ('2020-01-02', 'USD', 'CAD', 1.25, 'test')`)
   .run();
-const { recentAudit, undoAudit } = await import("../src/lib/audit");
 const { createAccount, listAccounts } = await import("../src/lib/services/accounts");
 const { resolveCategory, setBudget } = await import("../src/lib/services/catalog");
 const { createManualTransaction } = await import("../src/lib/services/transactions");
@@ -51,11 +50,9 @@ test("a budget shows in whichever currency the app is in", () => {
   assert.deepEqual({ budget: inCad.budget_minor, spent: inCad.spent_minor }, { budget: 500_00, spent: 187_50 });
 });
 
-test("setting a budget in the other currency replaces it, and undo brings the old one back", () => {
+test("setting a budget in the other currency replaces it", () => {
   setBudget(food, 300_00, "USD", "system");
   const rows = () => getSqlite().prepare(`SELECT amount_minor, currency FROM budgets WHERE category_id = ?`).all(food);
   assert.deepEqual(rows(), [{ amount_minor: 300_00, currency: "USD" }]);
   assert.equal(budgetStatus({ month, currency: "USD" }).length, 1);
-  undoAudit(recentAudit(50).find((e) => e.action === "set_budget")!.id, "ui");
-  assert.deepEqual(rows(), [{ amount_minor: 500_00, currency: "CAD" }]);
 });

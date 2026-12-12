@@ -27,7 +27,7 @@ npm run demo         # http://localhost:3100
 Claude Code is the app's AI, and it's used two ways:
 
 - **Reading statements.** Every bank formats its files differently, so instead of a parser per bank, Claude reads the file and the app checks its work (below). A new bank's statement needs no new code.
-- **Working with your data.** Through the app's MCP server Claude can answer questions, categorize, make rules, and import, with every change logged and undoable.
+- **Working with your data.** Through the app's MCP server Claude can answer questions, categorize, make rules, and import, with every change logged.
 
 It runs on your Claude subscription, with no API key. The app itself only downloads exchange rates and metal prices; your data stays on this computer.
 
@@ -119,7 +119,7 @@ Three safeguards make sure figures don't drift and history can't be rewritten qu
   - Any problem shows as a warning on the Overview.
 - **History protection, in the database itself:**
   - A transaction's account, date, amount, currency, statement text and card can't be changed, by the app or anything else. Category, description, notes, person and property stay editable.
-  - Transactions and balances are removed only by undoing the change that added them.
+  - Transactions and balances are never deleted. There's no undo: a mistake is fixed with a new change (recategorize, unlink a transfer, set the balance again, an offsetting entry), and both stay on record.
   - The change history can't be edited or deleted.
 - **Database updates check themselves:** each update fingerprints your data before and after. If it changed existing data without declaring it, the app restores the backup and refuses to start. A bug in an update can't silently rewrite your history.
 
@@ -129,7 +129,7 @@ Three safeguards make sure figures don't drift and history can't be rewritten qu
 
 - **Read:** `get_schema`, `query_sql` (read-only connection, with a `to_ccy()` SQL function for currency conversion), plus ready-made reports: `net_worth`, `cashflow`, `spending_by_category`, `group_totals`, `budget_status`, `list_subscriptions`.
 - **Write:** `import_context` / `suggest_import_rows` (Claude's suggestions on a staged import), `create_rule` / `delete_rule`, `bulk_categorize` (dry run by default, can save a rule), `update_transactions`, `create_group` / `add_to_group`, `link_transfer`, `set_balance`, `create_account`, `add_metal_holding` / `record_metal_trade`, `set_subscription`, `stage_statement` / `commit_import`, and more.
-- Every write is recorded in the audit log (Settings & history) and can be undone there or with `undo_change`. Undo refuses if what it would touch was changed afterwards (say you edited a transaction from an import you now want to undo); undo the later change first.
+- Every write is recorded in the change history (Settings & history, or `recent_changes`) with who made it and what it replaced. Nothing is undone: Claude fixes a mistake with a new change and says what it changed. Bulk changes run as a dry run first.
 
 To add it to Claude Desktop, put this in `~/Library/Application Support/Claude/claude_desktop_config.json` (use your own path):
 
@@ -154,7 +154,7 @@ src/lib/services/  accounts, transactions, people, rules, metals, subscriptions,
 src/lib/fx.ts      USD/CAD rates and the to_ccy() SQL function
 src/lib/metals.ts  metal prices and valuation
 src/lib/files.ts   kept statements and files (data/statements/)
-src/lib/audit.ts   change log and undo
+src/lib/audit.ts   change history (append-only)
 src/mcp/           MCP server for Claude (tools, schema docs for query_sql)
 src/app/           Next.js pages, server actions, the USD/CAD display setting
 scripts/           demo seed, migration check

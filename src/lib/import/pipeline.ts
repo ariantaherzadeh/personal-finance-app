@@ -4,7 +4,7 @@ import path from "node:path";
 import { getSqlite } from "@/db/client";
 import { absolutePath, keepFile } from "@/lib/files";
 import { LIABILITY_TYPES } from "@/db/schema";
-import { atomic, recordAudit, transactionsGuard, type Actor } from "@/lib/audit";
+import { atomic, recordAudit, type Actor } from "@/lib/audit";
 import { fingerprint, toMinor } from "@/lib/money";
 import { getAccount, listCards, normalizeLast4, writeBalanceSnapshot, type CardRow } from "@/lib/services/accounts";
 import { listPeople, matchCardholder, type Person } from "@/lib/services/people";
@@ -142,9 +142,6 @@ function stage(opts: {
       action: "stage_import",
       summary: `Staged ${parsed.transactions.length} rows from ${opts.fileName} into "${account.name}" (${validation.passed ? "checks passed" : "CHECKS FAILED"})`,
       details: { importId, duplicates: routing.duplicates },
-      // Undoing a staged import discards it (nothing was saved to the ledger).
-      undo: [{ sql: `UPDATE imports SET status = 'discarded' WHERE id = ?`, params: [importId] }],
-      guards: [{ label: `import #${importId} (it was committed or discarded since)`, sql: `SELECT status FROM imports WHERE id = ?`, params: [importId] }],
     });
     return { importId, validation: stored, ...routing };
   });
@@ -370,8 +367,7 @@ export function commitImport(importId: number, actor: Actor, opts: { force?: boo
     }
   }
 
-  // The transactions, the statement's closing balance and the audit entry are saved together,
-  // so undoing the import also puts the account's earlier balance back.
+  // The transactions, the statement's closing balance and the audit entry are saved together.
   atomic(() => {
     const insert = sqlite.prepare(
       `INSERT INTO transactions (account_id, import_id, date, amount_minor, currency, description_raw, merchant, category_id, person_id,
@@ -403,41 +399,16 @@ export function commitImport(importId: number, actor: Actor, opts: { force?: boo
       .prepare(`UPDATE imports SET status = 'committed', committed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`)
       .run(importId);
 
-    const partners = links.map((r) => r.link_transaction_id!);
     const balance =
       imp.closing_balance_minor != null && imp.statement_end
         ? writeBalanceSnapshot(account.id, imp.statement_end, imp.closing_balance_minor, "statement", importId)
-        : { undo: [], guards: [] };
+        : null;
 
     recordAudit({
       actor,
       action: "commit_import",
       summary: `Committed ${included.length} transactions from ${imp.file_name} into "${account.name}"${opts.force ? " (forced past failed checks)" : ""}`,
-      details: { importId },
-      // Undo runs these last to first: balance back, the import back to staged, the other sides
-      // of its transfers unlinked, then its rows removed.
-      undo: [
-        { sql: `DELETE FROM transactions WHERE import_id = ?`, params: [importId] },
-        ...(partners.length
-          ? [{ sql: `UPDATE transactions SET transfer_id = NULL WHERE id IN (SELECT value FROM json_each(?))`, params: [JSON.stringify(partners)] }]
-          : []),
-        { sql: `UPDATE imports SET status = 'staged', committed_at = NULL WHERE id = ?`, params: [importId] },
-        ...balance.undo,
-      ],
-      // Not once its transactions were edited, linked or added to trips, or its balance changed.
-      guards: [
-        transactionsGuard(`transactions from ${imp.file_name}`, "import_id", importId),
-        ...(partners.length
-          ? [
-              {
-                label: "the transactions it was linked to",
-                sql: `SELECT json_group_array(json_array(id, transfer_id)) AS state FROM (SELECT id, transfer_id FROM transactions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id)`,
-                params: [JSON.stringify(partners)],
-              },
-            ]
-          : []),
-        ...balance.guards,
-      ],
+      details: { importId, linked_to: links.map((r) => r.link_transaction_id), replaced_balance: balance?.previous ?? null },
     });
   });
   return { committed: included.length, skipped: recheck.length - included.length, linked: links.length };
@@ -452,16 +423,6 @@ export function discardImport(importId: number, actor: Actor) {
       actor,
       action: "discard_import",
       summary: `Discarded import of ${imp.file_name}`,
-      undo: [{ sql: `UPDATE imports SET status = 'staged' WHERE id = ?`, params: [importId] }],
-      // Not if the same file was imported again since.
-      guards: [
-        {
-          label: `import #${importId} (the same file was imported again)`,
-          sql: `SELECT (SELECT status FROM imports WHERE id = ?) AS status,
-                       (SELECT count(*) FROM imports WHERE account_id = ? AND file_hash = ? AND status != 'discarded') AS active`,
-          params: [importId, imp.account_id, imp.file_hash],
-        },
-      ],
     });
   });
 }

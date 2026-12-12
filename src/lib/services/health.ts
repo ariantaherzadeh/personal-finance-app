@@ -260,7 +260,7 @@ export function dailyHealth(): HealthRun {
 
 /**
  * Accepts the current figures for closed months whose calculation changed: records them as the new
- * reference. For an intended change in how something is calculated. Logged (not undoable).
+ * reference. For an intended change in how something is calculated. Logged in the change history.
  */
 export function acceptHistoryChanges(actor: Actor) {
   const run = runHealthCheck();

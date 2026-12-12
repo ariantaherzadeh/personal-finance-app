@@ -16,7 +16,7 @@ import { z } from "zod";
 process.env.FINANCE_ROOT ??= path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 const { ACCOUNT_TYPES, METALS, METAL_UNITS } = await import("../db/schema");
-const { recentAudit, undoAudit } = await import("../lib/audit");
+const { recentAudit } = await import("../lib/audit");
 const { ensureFxRates, updateFxRates } = await import("../lib/fx");
 const { PARSING_RULES } = await import("../lib/import/rules");
 const files = await import("../lib/files");
@@ -43,7 +43,8 @@ ${CONVENTIONS}
 How to work:
 - For questions, call get_schema once, then query_sql (read-only). Prefer one well-built SQL query over many tool calls.
   The report tools (net_worth, cashflow, spending_by_category, group_totals, budget_status) give ready-made answers.
-- Every write is logged and can be reversed with undo_change (see recent_changes), unless what it touched was changed since.
+- Every write is logged in the change history (recent_changes). There is no undo: check before you write, and fix a mistake
+  with a new, forward change (e.g. recategorize again, unlink a transfer), telling the user what you changed and why.
 - Before a bulk change, run it with dry_run: true and show the user what will change.
 - Keep every file the user gives you: stage_statement keeps the statements it stages; keep_file keeps anything else (a file
   you won't import, a receipt, a tax slip). Copies go in data/statements/ and show on the app's Files page.
@@ -230,7 +231,7 @@ tool("list_imports", "Recent statement imports and their status.", {}, () => pip
 tool("get_import", "A staged or committed import: validation report and rows.", { import_id: z.number().int() }, (a) => pipeline.getImport(a.import_id), {
   readOnly: true,
 });
-tool("recent_changes", "The audit log of recent writes, newest first, with ids usable by undo_change.", { limit: z.number().int().default(30) }, (a) =>
+tool("recent_changes", "The change history (audit log): recent writes by the user (ui) and Claude (agent), newest first, with their details.", { limit: z.number().int().default(30) }, (a) =>
   recentAudit(a.limit),
   { readOnly: true },
 );
@@ -703,10 +704,6 @@ tool(
 );
 
 tool("update_fx_rates", "Downloads the latest USD/CAD daily rates from the Bank of Canada now. Rarely needed: rates also update automatically every few hours.", {}, () => updateFxRates());
-
-tool("undo_change", "Reverses a logged write by its audit id (from recent_changes). Refuses if what it would touch was changed afterwards: undo the later changes first (newest first), or tell the user.", { audit_id: z.number().int() }, (a) => undoAudit(a.audit_id, "agent"), {
-  destructive: true,
-});
 
 // ---------------- Prompt ----------------
 

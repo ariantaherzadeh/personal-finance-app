@@ -80,14 +80,6 @@ export function recordHolding(
       action: "record_holding",
       summary: `${kind} ${Math.abs(input.quantity)} ${unit} of ${METAL_NAMES[account.price_symbol].toLowerCase()} in "${account.name}" on ${input.date}`,
       details: { accountId, ...input },
-      undo: [{ sql: `DELETE FROM asset_holdings WHERE id = ?`, params: [holdingId] }],
-      guards: [
-        {
-          label: `that ${kind.toLowerCase() === "bought" ? "purchase" : "sale"}`,
-          sql: `SELECT date, quantity, amount_minor, notes FROM asset_holdings WHERE id = ?`,
-          params: [holdingId],
-        },
-      ],
     });
     return holdingId;
   });
@@ -119,13 +111,6 @@ export function deleteHolding(holdingId: number, actor: Actor) {
       action: "delete_holding",
       summary: `Removed the ${h.quantity > 0 ? "purchase" : "sale"} of ${Math.abs(h.quantity)} ${UNIT_NAMES[account.price_unit]} on ${h.date} from "${account.name}"`,
       details: h,
-      undo: [
-        {
-          sql: `INSERT INTO asset_holdings (id, account_id, date, quantity, amount_minor, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          params: [h.id, h.account_id, h.date, h.quantity, h.amount_minor, h.notes, h.created_at],
-        },
-      ],
-      guards: [{ label: `purchase/sale #${h.id}`, sql: `SELECT count(*) FROM asset_holdings WHERE id = ?`, params: [h.id] }],
     });
   });
 }
@@ -140,8 +125,6 @@ export function setPurity(accountId: number, purity: number | null, actor: Actor
       actor,
       action: "set_purity",
       summary: `Set purity of "${account.name}" to ${purity ?? "pure"}`,
-      undo: [{ sql: `UPDATE accounts SET purity = ? WHERE id = ?`, params: [account.purity, accountId] }],
-      guards: [{ label: `purity of "${account.name}"`, sql: `SELECT purity FROM accounts WHERE id = ?`, params: [accountId] }],
     });
   });
 }
@@ -170,12 +153,7 @@ export function setMetalPrice(symbol: Metal, date: string, priceUsd: number, act
       actor,
       action: "set_metal_price",
       summary: `Set ${METAL_NAMES[symbol].toLowerCase()} price on ${date} to US$${Math.round(priceUsd)}/oz`,
-      undo: prev
-        ? [{ sql: `UPDATE market_prices SET price_usd = ?, source = ? WHERE symbol = ? AND date = ?`, params: [prev.price_usd, prev.source, symbol, date] }]
-        : [{ sql: `DELETE FROM market_prices WHERE symbol = ? AND date = ?`, params: [symbol, date] }],
-      guards: [
-        { label: `the price on ${date}`, sql: `SELECT price_usd, source FROM market_prices WHERE symbol = ? AND date = ?`, params: [symbol, date] },
-      ],
+      details: { symbol, date, price_usd: Math.round(priceUsd), previous: prev ?? null },
     });
   });
 }

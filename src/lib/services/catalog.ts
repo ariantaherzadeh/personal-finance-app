@@ -39,17 +39,6 @@ export function createCategory(input: { name: string; parentId?: number | null; 
       actor,
       action: "create_category",
       summary: `Created category "${input.name}"`,
-      undo: [{ sql: `DELETE FROM categories WHERE id = ?`, params: [id] }],
-      // Only while nothing uses it.
-      guards: [
-        {
-          label: `category "${input.name.trim()}" (now in use)`,
-          sql: `SELECT (SELECT count(*) FROM transactions WHERE category_id = ?) + (SELECT count(*) FROM categories WHERE parent_id = ?)
-                     + (SELECT count(*) FROM rules WHERE category_id = ?) + (SELECT count(*) FROM budgets WHERE category_id = ?)
-                     + (SELECT count(*) FROM staged_transactions WHERE suggested_category_id = ?) AS uses`,
-          params: [id, id, id, id, id],
-        },
-      ],
     });
     return id;
   });
@@ -107,14 +96,6 @@ export function createGroup(
       actor,
       action: "create_group",
       summary: `Created ${input.kind ?? "trip"} "${input.name}"`,
-      undo: [{ sql: `DELETE FROM groups WHERE id = ?`, params: [id] }],
-      guards: [
-        {
-          label: `"${input.name.trim()}" (transactions were added to it)`,
-          sql: `SELECT count(*) AS n FROM transaction_groups WHERE group_id = ?`,
-          params: [id],
-        },
-      ],
     });
     return id;
   });
@@ -149,14 +130,6 @@ export function createProperty(input: { name: string; address?: string | null; c
       actor,
       action: "create_property",
       summary: `Created property "${input.name}"`,
-      undo: [{ sql: `DELETE FROM properties WHERE id = ?`, params: [id] }],
-      guards: [
-        {
-          label: `property "${input.name.trim()}" (now in use)`,
-          sql: `SELECT (SELECT count(*) FROM transactions WHERE property_id = ?) + (SELECT count(*) FROM accounts WHERE property_id = ?) AS uses`,
-          params: [id, id],
-        },
-      ],
     });
     return id;
   });
@@ -229,21 +202,7 @@ export function setBudget(categoryId: number, amountMinor: number, currency: Cur
         amountMinor > 0
           ? `Budget for category #${categoryId}: ${(amountMinor / 100).toFixed(2)} ${currency}/month`
           : `Removed the budget for category #${categoryId}`,
-      // Undo runs these last to first: clear the category, then put back what it had.
-      undo: [
-        ...prev.map((b) => ({
-          sql: `INSERT INTO budgets (category_id, amount_minor, currency) VALUES (?, ?, ?)`,
-          params: [categoryId, b.amount_minor, b.currency],
-        })),
-        { sql: `DELETE FROM budgets WHERE category_id = ?`, params: [categoryId] },
-      ],
-      guards: [
-        {
-          label: `the budget for category #${categoryId}`,
-          sql: `SELECT json_group_array(json_array(amount_minor, currency)) AS b FROM (SELECT amount_minor, currency FROM budgets WHERE category_id = ? ORDER BY currency)`,
-          params: [categoryId],
-        },
-      ],
+      details: { categoryId, amountMinor, currency, previous: prev },
     });
   });
 }
