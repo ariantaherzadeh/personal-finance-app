@@ -10,7 +10,6 @@ process.env.FINANCE_DATA_DIR = tmp;
 process.env.FINANCE_ROOT = path.resolve(import.meta.dirname, "..");
 process.env.FINANCE_FX_OFFLINE = "1";
 
-const { recentAudit, undoAudit } = await import("../src/lib/audit");
 const { createAccount } = await import("../src/lib/services/accounts");
 const { absolutePath, fileResponse, keepFile, keepFileFromPath, listStoredFiles, safeName } = await import("../src/lib/files");
 const { discardImport, getImport, importFromAgent } = await import("../src/lib/import/pipeline");
@@ -58,13 +57,11 @@ test("other files go to Other/, the same file is kept once, a different one with
   assert.match(other.path, /T4 \(2\)\.pdf$/);
 });
 
-test("undo removes the entry but leaves the copy, and keeping it again reuses it", () => {
+test("keeping the same file again returns the entry it already has", () => {
   const f = keepFile({ fileName: "receipt.png", bytes: Buffer.from("png-bytes"), periodEnd: "2025-10-01" }, "agent");
-  undoAudit(recentAudit(5).find((e) => e.action === "keep_file")!.id, "ui");
-  assert.equal(listStoredFiles().some((x) => x.id === f.id), false);
-  assert.equal(fs.existsSync(absolutePath(f.path)), true);
   const again = keepFile({ fileName: "receipt.png", bytes: Buffer.from("png-bytes"), periodEnd: "2025-10-01" }, "agent");
-  assert.equal(again.path, f.path);
+  assert.equal(again.id, f.id);
+  assert.equal(fs.existsSync(absolutePath(f.path)), true);
 });
 
 test("names are made safe and paths can't leave the data folder", () => {

@@ -1,15 +1,13 @@
 import { connection } from "next/server";
-import { createPersonAction, setPersonAliasesAction, undoAction, updateFxAction } from "@/app/actions";
+import { createPersonAction, setPersonAliasesAction, updateFxAction } from "@/app/actions";
 import { ActionForm } from "@/components/forms";
 import { Badge, btnSecondary, Card, Empty, PageHeader } from "@/components/ui";
 import { DB_PATH, getSqlite } from "@/db/client";
-import { recentAudit, undoBlocker } from "@/lib/audit";
+import { recentAudit } from "@/lib/audit";
 import { listPeople } from "@/lib/services/people";
 
-export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
+export default async function SettingsPage() {
   await connection();
-  const blockedId = Number((await searchParams).blocked);
-  const blocked = blockedId ? undoBlocker(blockedId) : null;
   const fx = getSqlite().prepare(`SELECT count(*) AS n, min(date) AS first, max(date) AS last FROM fx_rates`).get() as {
     n: number;
     first: string | null;
@@ -26,29 +24,17 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       <PageHeader title="Settings & history" />
       <div className="grid grid-cols-[1fr_340px] gap-4">
         <Card title="Change history" actions={<span className="text-xs text-muted">Changes by you (ui) and Claude (agent)</span>}>
-          {blocked && (
-            <div className="mb-3 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">{blocked}</div>
-          )}
+          <p className="mb-2 text-xs text-muted">Every change is recorded here and kept. Nothing is undone: a mistake is fixed with a new change.</p>
           {audit.length === 0 ? (
             <Empty>No changes yet.</Empty>
           ) : (
             <table className="w-full text-sm">
               <tbody>
                 {audit.map((a) => (
-                  <tr key={a.id} className={`border-t border-line first:border-0 ${a.undone ? "opacity-45" : ""}`}>
+                  <tr key={a.id} className="border-t border-line first:border-0">
                     <td className="py-1.5 pr-2 tabular text-xs text-muted whitespace-nowrap">{a.at.slice(0, 16).replace("T", " ")}</td>
                     <td className="py-1.5 pr-2"><Badge tone={a.actor === "agent" ? "warn" : "neutral"}>{a.actor}</Badge></td>
                     <td className="py-1.5">{a.summary}</td>
-                    <td className="py-1.5 text-right">
-                      {a.undoable && !a.undone ? (
-                        <form action={undoAction}>
-                          <input type="hidden" name="audit_id" value={a.id} />
-                          <button className="text-xs underline">undo</button>
-                        </form>
-                      ) : a.undone ? (
-                        <span className="text-xs text-muted">undone</span>
-                      ) : null}
-                    </td>
                   </tr>
                 ))}
               </tbody>

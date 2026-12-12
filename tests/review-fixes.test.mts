@@ -12,18 +12,15 @@ process.env.FINANCE_ROOT = path.resolve(import.meta.dirname, "..");
 process.env.FINANCE_FX_OFFLINE = "1";
 
 const { getSqlite } = await import("../src/db/client");
-const { recentAudit, undoAudit, UndoConflictError } = await import("../src/lib/audit");
 const { addCard, createAccount, listAccounts, setBalanceSnapshot } = await import("../src/lib/services/accounts");
-const { createGroup } = await import("../src/lib/services/catalog");
 const { createPerson } = await import("../src/lib/services/people");
 const { runningBalance } = await import("../src/lib/services/reports");
-const { addToGroup, createManualTransaction, findTransferCandidates, removeFromGroup } = await import("../src/lib/services/transactions");
+const { createManualTransaction, findTransferCandidates } = await import("../src/lib/services/transactions");
 const { getImport, importFromAgent } = await import("../src/lib/import/pipeline");
 const { importContext, suggestStagedRows, transferCandidates, updateStagedRow } = await import("../src/lib/import/review");
 const { validateParsed } = await import("../src/lib/import/validate");
 
 const [alex, sam] = [createPerson("Alex", null, "system"), createPerson("Sam", null, "system")];
-const last = (action: string) => recentAudit(500).find((e) => e.action === action)!.id;
 let files = 0;
 type Row = { date: string; description: string; amount: number; card_last4?: string | null; cardholder?: string | null };
 const stage = (accountId: number, transactions: Row[], balances: { opening: number; closing: number } | null = null) => {
@@ -99,30 +96,6 @@ test("the card or cardholder on the statement decides whose it is; Claude can't 
   // Your own choice still wins over the card.
   updateStagedRow(id, onCard.id, { personId: alex.id });
   assert.equal(getImport(id).rows[0].person_id, alex.id);
-});
-
-test("undoing a trip removal is refused once those transactions are gone", () => {
-  const acc = createAccount({ name: "Cash", type: "cash", currency: "CAD", country: "CA" }, "system").id;
-  const trip = createGroup({ name: "Lisbon" }, "system");
-  const t = createManualTransaction({ accountId: acc, date: "2025-02-01", amountMinor: -1000, description: "TAXI" }, "system");
-  const created = last("create_transaction");
-  addToGroup(trip, [t], "system");
-  removeFromGroup(trip, [t], "system");
-  const removal = last("remove_from_group");
-  undoAudit(created, "ui"); // allowed: it's no longer in the trip
-  assert.throws(() => undoAudit(removal, "ui"), UndoConflictError);
-});
-
-test("undoing an add to a trip is refused once it was removed by hand since", () => {
-  const acc = createAccount({ name: "Cash 2", type: "cash", currency: "CAD", country: "CA" }, "system").id;
-  const trip = createGroup({ name: "Porto" }, "system");
-  const t = createManualTransaction({ accountId: acc, date: "2025-02-01", amountMinor: -1000, description: "TRAM" }, "system");
-  addToGroup(trip, [t], "system");
-  const added = last("add_to_group");
-  removeFromGroup(trip, [t], "system");
-  assert.throws(() => undoAudit(added, "ui"), UndoConflictError);
-  undoAudit(last("remove_from_group"), "ui");
-  undoAudit(added, "ui");
 });
 
 test("running balance follows a balance recorded inside the range", () => {

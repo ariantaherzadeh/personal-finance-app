@@ -13,7 +13,6 @@ const { getSqlite } = await import("../src/db/client");
 getSqlite()
   .prepare(`INSERT INTO fx_rates (date, base, quote, rate, source) VALUES ('2020-01-02', 'USD', 'CAD', 1.25, 'test')`)
   .run();
-const { recentAudit, undoAudit } = await import("../src/lib/audit");
 const { createAccount } = await import("../src/lib/services/accounts");
 const { createManualTransaction } = await import("../src/lib/services/transactions");
 const { detectCadence, keyForTransaction, listSubscriptions, setSubscription, subscriptionKey } = await import("../src/lib/services/subscriptions");
@@ -56,7 +55,7 @@ test("regular charges still going are suggested; groceries and stopped ones aren
   assert.equal(s.active.length, 0);
 });
 
-test("confirming, cancelling and dismissing, each undoable", () => {
+test("confirming, cancelling and dismissing, and changing your mind", () => {
   setSubscription({ key: "STREAMFLIX.COM 866-555-0199", status: "active", name: "Streamflix" }, "ui");
   setSubscription({ key: "MAPLE MOBILE PAYMENT", status: "active" }, "ui");
   let s = listSubscriptions({ currency: "CAD" });
@@ -72,14 +71,13 @@ test("confirming, cancelling and dismissing, each undoable", () => {
   setSubscription({ key: "CORNER GROCER", status: "ignored" }, "ui");
   assert.equal(listSubscriptions({ currency: "USD" }).ignored[0].key, "CORNER GROCER");
 
-  // Undo, newest first: groceries forgotten, Streamflix active again, then (past the phone bill) never decided.
-  const audits = recentAudit(10).filter((a) => a.action === "set_subscription");
-  undoAudit(audits[0].id, "ui");
-  undoAudit(audits[1].id, "ui");
+  // Changing your mind is a new decision: groceries suggested again, Streamflix active again.
+  setSubscription({ key: "CORNER GROCER", status: "clear" }, "ui");
+  setSubscription({ key: "STREAMFLIX COM", status: "active" }, "ui");
   s = listSubscriptions({ currency: "USD" });
   assert.equal(s.ignored.length, 0);
   assert.equal(s.active.find((v) => v.key === "STREAMFLIX COM")!.name, "Streamflix");
-  undoAudit(audits[3].id, "ui"); // audits[2] is the phone bill
+  setSubscription({ key: "STREAMFLIX COM", status: "clear" }, "ui");
   assert.ok(listSubscriptions({ currency: "USD" }).suggested.some((v) => v.key === "STREAMFLIX COM"));
 });
 

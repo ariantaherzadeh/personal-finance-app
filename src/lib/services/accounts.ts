@@ -1,6 +1,6 @@
 import { getSqlite } from "@/db/client";
 import { ACCOUNT_TYPES, LIABILITY_TYPES, METALS, METAL_UNITS, type AccountType, type Currency, type Metal, type MetalUnit } from "@/db/schema";
-import { atomic, recordAudit, type Actor, type Guard, type UndoOp } from "@/lib/audit";
+import { atomic, recordAudit, type Actor } from "@/lib/audit";
 import { convertMinor } from "@/lib/fx";
 
 export type AccountRow = {
@@ -179,26 +179,6 @@ export function createAccount(
       action: "create_account",
       summary: `Created account "${input.name}" (${input.type}, ${input.currency})`,
       details: input,
-      // Runs last to first: holdings and balances, then the account.
-      undo: [
-        { sql: `DELETE FROM accounts WHERE id = ?`, params: [accountId] },
-        { sql: `DELETE FROM balance_snapshots WHERE account_id = ?`, params: [accountId] },
-        { sql: `DELETE FROM asset_holdings WHERE account_id = ?`, params: [accountId] },
-      ],
-      // Only while nothing else uses the account.
-      guards: [
-        {
-          label: `account "${input.name.trim()}" (it has been used or edited since)`,
-          sql: `SELECT (SELECT json_array(name, institution, mask, owner_person_id, archived) FROM accounts WHERE id = ?) AS account,
-                       (SELECT json_group_array(json_array(date, balance_minor)) FROM balance_snapshots WHERE account_id = ?) AS balances,
-                       (SELECT count(*) FROM transactions WHERE account_id = ?) AS transactions,
-                       (SELECT count(*) FROM cards WHERE account_id = ?) AS cards,
-                       (SELECT count(*) FROM imports WHERE account_id = ?) AS imports,
-                       (SELECT count(*) FROM rules WHERE account_id = ?) AS rules,
-                       (SELECT json_group_array(json_array(date, quantity, amount_minor)) FROM asset_holdings WHERE account_id = ?) AS holdings`,
-          params: Array(7).fill(accountId),
-        },
-      ],
     });
     return accountId;
   });
@@ -219,7 +199,7 @@ const ACCOUNT_PATCH_COLUMNS: Record<keyof AccountPatch, keyof AccountRow> = {
   ownerPersonId: "owner_person_id",
 };
 
-/** Edits an account's details, with an undoable audit entry. */
+/** Edits an account's details, logged with what they were before. */
 export function updateAccount(id: number, patch: AccountPatch, actor: Actor): AccountRow {
   const before = getAccount(id);
   const keys = (Object.keys(patch) as (keyof AccountPatch)[]).filter((k) => patch[k] !== undefined);
@@ -237,9 +217,7 @@ export function updateAccount(id: number, patch: AccountPatch, actor: Actor): Ac
       actor,
       action: "update_account",
       summary: `Updated ${cols.join(", ")} on account "${before.name}"`,
-      details: { id, patch },
-      undo: [{ sql: `UPDATE accounts SET ${set} WHERE id = ?`, params: [...cols.map((c) => before[c] as string | number | null), id] }],
-      guards: [{ label: `account "${before.name}"`, sql: `SELECT ${cols.join(", ")} FROM accounts WHERE id = ?`, params: [id] }],
+      details: { id, patch, before: Object.fromEntries(cols.map((c) => [c, before[c]])) },
     });
   });
   return getAccount(id);
@@ -285,10 +263,6 @@ export function addCard(accountId: number, last4: string, personId: number | nul
       actor,
       action: prev ? "update_card" : "add_card",
       summary: `${prev ? "Updated" : "Added"} card ···${digits} on "${account.name}" (${card.person_name ?? "no cardholder"})`,
-      undo: prev
-        ? [{ sql: `UPDATE cards SET person_id = ? WHERE id = ?`, params: [prev.person_id, prev.id] }]
-        : [{ sql: `DELETE FROM cards WHERE id = ?`, params: [card.id] }],
-      guards: [{ label: `card ···${digits}`, sql: `SELECT id, person_id FROM cards WHERE id = ?`, params: [card.id] }],
     });
     return card;
   });
@@ -306,20 +280,7 @@ export function removeCard(cardId: number, actor: Actor) {
       actor,
       action: "remove_card",
       summary: `Removed card ···${card.last4} from account #${card.account_id}`,
-      undo: [
-        {
-          sql: `INSERT INTO cards (id, account_id, last4, person_id, created_at) VALUES (?, ?, ?, ?, ?)`,
-          params: [card.id, card.account_id, card.last4, card.person_id, card.created_at],
-        },
-      ],
-      // Not if the same card was added back since.
-      guards: [
-        {
-          label: `card ···${card.last4}`,
-          sql: `SELECT count(*) AS n FROM cards WHERE id = ? OR (account_id = ? AND last4 = ?)`,
-          params: [card.id, card.account_id, card.last4],
-        },
-      ],
+      details: card,
     });
   });
 }
@@ -332,8 +293,6 @@ export function setAccountArchived(id: number, archived: boolean, actor: Actor) 
       actor,
       action: "archive_account",
       summary: `${archived ? "Archived" : "Unarchived"} account "${before.name}"`,
-      undo: [{ sql: `UPDATE accounts SET archived = ? WHERE id = ?`, params: [before.archived, id] }],
-      guards: [{ label: `account "${before.name}"`, sql: `SELECT archived FROM accounts WHERE id = ?`, params: [id] }],
     });
   });
 }
@@ -351,19 +310,18 @@ export function setBalanceSnapshot(
     throw new Error("This asset is valued at the market price of what you hold: record a purchase or sale instead of a balance");
   }
   atomic(() => {
-    const { undo, guards } = writeBalanceSnapshot(accountId, date, balanceMinor, source, importId);
+    const { previous } = writeBalanceSnapshot(accountId, date, balanceMinor, source, importId);
     recordAudit({
       actor,
       action: "set_balance",
       summary: `Set balance of account #${accountId} on ${date} to ${(balanceMinor / 100).toFixed(2)}`,
-      undo,
-      guards,
+      details: { accountId, date, balanceMinor, source, previous },
     });
   });
 }
 
 /**
- * Writes a balance snapshot without an audit entry and returns what undoes it. For callers that
+ * Writes a balance snapshot without an audit entry and returns the balance it replaced. For callers that
  * record one audit entry for a larger change (a statement import). Call inside atomic().
  */
 export function writeBalanceSnapshot(
@@ -372,7 +330,7 @@ export function writeBalanceSnapshot(
   balanceMinor: number,
   source: "statement" | "manual" | "opening",
   importId: number | null = null,
-): { undo: UndoOp[]; guards: Guard[] } {
+): { previous: { balance_minor: number; source: string; import_id: number | null } | null } {
   const sqlite = getSqlite();
   const prev = sqlite
     .prepare(`SELECT balance_minor, source, import_id FROM balance_snapshots WHERE account_id = ? AND date = ?`)
@@ -383,23 +341,7 @@ export function writeBalanceSnapshot(
        ON CONFLICT (account_id, date) DO UPDATE SET balance_minor = excluded.balance_minor, source = excluded.source, import_id = excluded.import_id`,
     )
     .run(accountId, date, balanceMinor, source, importId);
-  return {
-    undo: prev
-      ? [
-          {
-            sql: `UPDATE balance_snapshots SET balance_minor = ?, source = ?, import_id = ? WHERE account_id = ? AND date = ?`,
-            params: [prev.balance_minor, prev.source, prev.import_id, accountId, date],
-          },
-        ]
-      : [{ sql: `DELETE FROM balance_snapshots WHERE account_id = ? AND date = ?`, params: [accountId, date] }],
-    guards: [
-      {
-        label: `the balance on ${date}`,
-        sql: `SELECT balance_minor, source, import_id FROM balance_snapshots WHERE account_id = ? AND date = ?`,
-        params: [accountId, date],
-      },
-    ],
-  };
+  return { previous: prev ?? null };
 }
 
 export function listSnapshots(accountId: number) {

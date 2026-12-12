@@ -5,7 +5,6 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { AccountType, Currency, Metal, MetalUnit } from "@/db/schema";
 import { DISPLAY_CURRENCY_COOKIE } from "@/app/display-currency";
-import { UndoConflictError, undoAudit } from "@/lib/audit";
 import { deleteRule } from "@/lib/services/rules";
 import { updateFxRates } from "@/lib/fx";
 import { updateMetalPrices } from "@/lib/metals";
@@ -447,18 +446,6 @@ export async function updateFxAction(): Promise<ActionState> {
   } catch (e) {
     return { error: (e as Error).message };
   }
-}
-
-export async function undoAction(f: FormData) {
-  const id = num(f, "audit_id")!;
-  try {
-    undoAudit(id, "ui");
-  } catch (e) {
-    // Something changed after this entry: show why on the history page instead of failing.
-    if (!(e instanceof UndoConflictError)) throw e;
-    redirect(`/settings?blocked=${id}`);
-  }
-  refresh();
 }
 
 /** Switches the currency every total is shown in. Only a display setting: no data changes. */

@@ -1,5 +1,5 @@
-// Writes and their audit entries are saved together, undo refuses when things changed since,
-// and every write can be undone.
+// Writes and their change-history entries are saved together; there is no undo, and entries
+// keep what a change replaced so a mistake can be fixed by a new change.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,12 +12,10 @@ process.env.FINANCE_ROOT = path.resolve(import.meta.dirname, "..");
 process.env.FINANCE_FX_OFFLINE = "1";
 
 const { getSqlite } = await import("../src/db/client");
-const { allowHistoryChange } = await import("../src/db/protect");
-const { atomic, recordAudit, recentAudit, undoAudit, undoBlocker, UndoConflictError } = await import("../src/lib/audit");
-const { createAccount, getAccount, setBalanceSnapshot } = await import("../src/lib/services/accounts");
-const { commitImport, discardImport, getImport, importFromAgent } = await import("../src/lib/import/pipeline");
-const { createManualTransaction, getTransaction, updateTransactions } = await import("../src/lib/services/transactions");
-const { createCategory } = await import("../src/lib/services/catalog");
+const { atomic, recordAudit, recentAudit } = await import("../src/lib/audit");
+const { createAccount, setBalanceSnapshot, updateAccount } = await import("../src/lib/services/accounts");
+const { commitImport, importFromAgent } = await import("../src/lib/import/pipeline");
+const { createManualTransaction, getTransaction, linkTransfer, unlinkTransfer, updateTransactions } = await import("../src/lib/services/transactions");
 
 const sqlite = getSqlite();
 const file = (name: string) => {
@@ -25,7 +23,7 @@ const file = (name: string) => {
   fs.writeFileSync(p, `date,description,amount\n${name}\n`);
   return p;
 };
-const last = (action: string) => recentAudit(200).find((e) => e.action === action)!.id;
+const details = (action: string) => JSON.parse(recentAudit(200).find((e) => e.action === action)!.details!);
 const count = (table: string) => (sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
 const account = (name: string) => createAccount({ name, type: "chequing", currency: "CAD", country: "CA" }, "system").id;
 
@@ -57,96 +55,53 @@ describe("atomic writes", () => {
   });
 });
 
-describe("undo refuses when things changed since", () => {
-  const acc = account("Undo checks");
+describe("no undo: mistakes are fixed forward", () => {
+  const acc = account("Forward fixes");
 
-  test("undoing an edit is blocked by a later edit of the same field, not of another field", () => {
+  test("an edit is logged with the values it replaced, and correcting it is another logged change", () => {
     const id = createManualTransaction({ accountId: acc, date: "2025-11-01", amountMinor: -500, description: "COFFEE" }, "ui");
-    updateTransactions([id], { merchant: "Coffee" }, "ui");
-    const rename = last("update_transactions");
-    updateTransactions([id], { notes: "with Sam" }, "ui");
-    assert.equal(undoBlocker(rename), null);
-
-    updateTransactions([id], { merchant: "Cafe" }, "ui");
-    assert.match(undoBlocker(rename)!, /transaction #\d+ changed after it/);
-    assert.throws(() => undoAudit(rename, "ui"), UndoConflictError);
-    assert.equal(getTransaction(id)!.merchant, "Cafe");
-
-    // Undo the later rename first, then the earlier one works.
-    undoAudit(last("update_transactions"), "ui");
-    undoAudit(rename, "ui");
-    assert.equal(getTransaction(id)!.merchant, null);
+    updateTransactions([id], { merchant: "Coffee", notes: "with Sam" }, "ui");
+    updateTransactions([id], { merchant: "Cafe" }, "agent");
+    assert.deepEqual(details("update_transactions").before, { [id]: { merchant: "Coffee" } });
+    updateTransactions([id], { merchant: "Coffee" }, "ui"); // the fix
+    assert.equal(getTransaction(id)!.merchant, "Coffee");
+    assert.deepEqual(
+      recentAudit(3).map((e) => e.actor),
+      ["ui", "agent", "ui"],
+    );
   });
 
-  test("undoing an import is blocked once its transactions were edited", () => {
+  test("a committed import stays: its transactions can't be removed", () => {
     const { importId } = importFromAgent(acc, file("nov.csv"), statement("GROCERIES"));
     commitImport(importId, "agent", { force: true }); // the dummy file isn't a real statement
-    const commit = last("commit_import");
-    const tx = sqlite.prepare(`SELECT id FROM transactions WHERE import_id = ?`).get(importId) as { id: number };
-    updateTransactions([tx.id], { notes: "split with Sam" }, "ui");
-
-    assert.throws(() => undoAudit(commit, "ui"), /transactions from nov.csv changed after it/);
-    assert.equal(getTransaction(tx.id)!.notes, "split with Sam");
-
-    undoAudit(last("update_transactions"), "ui");
-    undoAudit(commit, "ui");
-    assert.equal(getTransaction(tx.id), undefined);
-    assert.equal(getImport(importId).import.status, "staged");
+    assert.equal(details("commit_import").importId, importId);
+    assert.throws(() => sqlite.prepare(`DELETE FROM transactions WHERE import_id = ?`).run(importId), /history is protected/);
   });
 
-  test("undoing a balance is blocked once it was set again", () => {
+  test("setting a balance again logs the one it replaced", () => {
     setBalanceSnapshot(acc, "2025-12-31", 50_00, "manual", "ui");
-    const first = last("set_balance");
     setBalanceSnapshot(acc, "2025-12-31", 60_00, "manual", "ui");
-    assert.throws(() => undoAudit(first, "ui"), UndoConflictError);
+    assert.deepEqual(details("set_balance").previous, { balance_minor: 50_00, source: "manual", import_id: null });
   });
 
-  test("entries written before guards existed still undo", () => {
-    const id = atomic(() => {
-      sqlite.prepare(`INSERT INTO people (name) VALUES ('Old')`).run();
-      return recordAudit({ actor: "system", action: "old", summary: "old style", undo: [] });
-    });
-    // Rewrite the entry in the old format (the audit log is otherwise append-only).
-    allowHistoryChange(() =>
-      sqlite.prepare(`UPDATE audit_log SET undo = ? WHERE id = ?`).run(JSON.stringify([{ sql: `DELETE FROM people WHERE name = 'Old'`, params: [] }]), id),
-    );
-    undoAudit(id, "ui");
-    assert.equal((sqlite.prepare(`SELECT count(*) AS n FROM people WHERE name = 'Old'`).get() as { n: number }).n, 0);
-  });
-});
-
-describe("every write can be undone", () => {
-  test("creating an account, with its opening balance", () => {
-    const accounts = count("accounts");
-    const snapshots = count("balance_snapshots");
-    createAccount({ name: "Fresh", type: "savings", currency: "CAD", country: "CA", startingBalanceMinor: 100_00 }, "ui");
-    undoAudit(last("create_account"), "ui");
-    assert.equal(count("accounts"), accounts);
-    assert.equal(count("balance_snapshots"), snapshots);
+  test("account edits log what they replaced", () => {
+    updateAccount(acc, { name: "Renamed" }, "ui");
+    assert.deepEqual(details("update_account").before, { name: "Forward fixes" });
   });
 
-  test("but not once the account has transactions", () => {
-    const id = account("Used");
-    const created = last("create_account");
-    createManualTransaction({ accountId: id, date: "2025-11-01", amountMinor: -100, description: "X" }, "ui");
-    assert.throws(() => undoAudit(created, "ui"), /account "Used"/);
-    assert.equal(getAccount(id).name, "Used");
+  test("a transfer link can still be undone by unlinking it, which is logged too", () => {
+    const other = account("Savings");
+    const out = createManualTransaction({ accountId: acc, date: "2025-11-10", amountMinor: -100_00, description: "TO SAVINGS" }, "ui");
+    const inn = createManualTransaction({ accountId: other, date: "2025-11-10", amountMinor: 100_00, description: "FROM CHEQUING" }, "ui");
+    linkTransfer(out, inn, "agent");
+    unlinkTransfer(out, "ui");
+    assert.equal(getTransaction(out)!.transfer_id, null);
+    assert.equal(getTransaction(inn)!.transfer_id, null);
+    assert.deepEqual(details("unlink_transfer").ids.sort(), [out, inn].sort());
   });
 
-  test("discarding an import", () => {
-    const acc = account("Discards");
-    const { importId } = importFromAgent(acc, file("dec.csv"), statement("RENT"));
-    discardImport(importId, "ui");
-    undoAudit(last("discard_import"), "ui");
-    assert.equal(getImport(importId).import.status, "staged");
-  });
-
-  test("creating a category, until something uses it", () => {
-    const cat = createCategory({ name: "Hobbies" }, "ui");
-    const created = last("create_category");
-    const acc = account("Hobby card");
-    const tx = createManualTransaction({ accountId: acc, date: "2025-11-01", amountMinor: -100, description: "YARN" }, "ui");
-    updateTransactions([tx], { categoryId: cat }, "ui");
-    assert.throws(() => undoAudit(created, "ui"), /category "Hobbies"/);
+  test("the change history has no undo column in use and can't be rewritten", () => {
+    assert.throws(() => sqlite.prepare(`UPDATE audit_log SET summary = 'x'`).run(), /can't be edited/);
+    assert.equal((sqlite.prepare(`SELECT count(*) AS n FROM audit_log WHERE undo IS NOT NULL`).get() as { n: number }).n, 0);
   });
 });

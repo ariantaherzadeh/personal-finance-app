@@ -17,16 +17,6 @@ export function createPerson(name: string, aliases: string | null, actor: Actor)
       actor,
       action: "create_person",
       summary: `Added person "${name.trim()}"`,
-      undo: [{ sql: `DELETE FROM people WHERE id = ?`, params: [id] }],
-      // Only while nothing is tagged to them.
-      guards: [
-        {
-          label: `${name.trim()} (now used on accounts, cards or transactions)`,
-          sql: `SELECT (SELECT count(*) FROM transactions WHERE person_id = ?) + (SELECT count(*) FROM accounts WHERE owner_person_id = ?)
-                     + (SELECT count(*) FROM cards WHERE person_id = ?) + (SELECT count(*) FROM staged_transactions WHERE person_id = ?) AS uses`,
-          params: [id, id, id, id],
-        },
-      ],
     });
     return sqlite.prepare(`SELECT id, name, aliases FROM people WHERE id = ?`).get(id) as Person;
   });
@@ -43,8 +33,6 @@ export function setPersonAliases(id: number, aliases: string | null, actor: Acto
       actor,
       action: "update_person",
       summary: `Set statement names for ${before.name}`,
-      undo: [{ sql: `UPDATE people SET aliases = ? WHERE id = ?`, params: [before.aliases, id] }],
-      guards: [{ label: `${before.name}'s statement names`, sql: `SELECT aliases FROM people WHERE id = ?`, params: [id] }],
     });
   });
 }

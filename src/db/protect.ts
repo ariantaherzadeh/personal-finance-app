@@ -4,11 +4,11 @@
  *
  * - A transaction's account, date, amount, currency, statement text, card, import and fingerprint
  *   never change. Its category, description, notes, person, property and transfer link stay editable.
- * - Transactions and balance snapshots are only deleted by undo (undoAudit).
- * - The audit log is append-only: entries can't be deleted, and only their `undone` flag changes.
+ * - Transactions and balance snapshots are never deleted. A mistake is corrected with a new change.
+ * - The change history (audit log) is append-only: entries can't be edited or deleted.
  *
  * The triggers ask the connection's finance_history_change_allowed() function, which is 1 only
- * inside allowHistoryChange() (undo, and database updates that declare they change data). On a
+ * inside allowHistoryChange(): database updates that declare they change data. On a
  * connection without the function (another tool opening the file), the triggers refuse with an
  * error, which is also the safe outcome. They're dropped and re-created each time the app opens the
  * database, so they're always current, including after a migration rebuilds a table.
@@ -17,7 +17,7 @@ import type Database from "better-sqlite3";
 
 let allowed = 0;
 
-/** Runs `fn` with history changes allowed (undo, data-changing migrations). Not re-entrant across processes. */
+/** Runs `fn` with history changes allowed: only for database updates that declare `-- finance:changes-data`. */
 export function allowHistoryChange<T>(fn: () => T): T {
   allowed++;
   try {
@@ -41,18 +41,17 @@ const TRIGGERS: Record<string, string> = {
   protect_transaction_delete: `
     CREATE TRIGGER protect_transaction_delete BEFORE DELETE ON transactions
     WHEN finance_history_change_allowed() = 0
-    BEGIN SELECT RAISE(ABORT, 'finance: history is protected: transactions are only removed by undoing the change that added them'); END`,
+    BEGIN SELECT RAISE(ABORT, 'finance: history is protected: transactions can''t be deleted'); END`,
   protect_snapshot_delete: `
     CREATE TRIGGER protect_snapshot_delete BEFORE DELETE ON balance_snapshots
     WHEN finance_history_change_allowed() = 0
-    BEGIN SELECT RAISE(ABORT, 'finance: history is protected: balances are only removed by undoing the change that set them'); END`,
+    BEGIN SELECT RAISE(ABORT, 'finance: history is protected: balances can''t be deleted; set a new one instead'); END`,
   protect_audit_delete: `
     CREATE TRIGGER protect_audit_delete BEFORE DELETE ON audit_log
     BEGIN SELECT RAISE(ABORT, 'finance: the change history (audit log) can''t be deleted'); END`,
   protect_audit_update: `
     CREATE TRIGGER protect_audit_update BEFORE UPDATE ON audit_log
-    WHEN finance_history_change_allowed() = 0 AND (OLD.id IS NOT NEW.id OR OLD.at IS NOT NEW.at OR OLD.actor IS NOT NEW.actor
-      OR OLD.action IS NOT NEW.action OR OLD.summary IS NOT NEW.summary OR OLD.details IS NOT NEW.details OR OLD.undo IS NOT NEW.undo)
+    WHEN finance_history_change_allowed() = 0
     BEGIN SELECT RAISE(ABORT, 'finance: the change history (audit log) can''t be edited'); END`,
 };
 

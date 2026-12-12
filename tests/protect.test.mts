@@ -15,7 +15,6 @@ process.env.FINANCE_FX_OFFLINE = "1";
 
 const { getSqlite } = await import("../src/db/client");
 const { installProtections, missingProtections, PROTECTION_TRIGGERS } = await import("../src/db/protect");
-const { recentAudit, undoAudit } = await import("../src/lib/audit");
 const { createAccount } = await import("../src/lib/services/accounts");
 const { createManualTransaction, updateTransactions } = await import("../src/lib/services/transactions");
 
@@ -38,18 +37,15 @@ describe("history is protected", () => {
     assert.equal((sqlite.prepare(`SELECT notes FROM transactions WHERE id = ?`).get(id) as { notes: string }).notes, "weekly shop");
   });
 
-  test("transactions and balances are only removed by undo", () => {
+  test("transactions and balances can't be deleted", () => {
     assert.throws(() => sqlite.prepare(`DELETE FROM transactions WHERE id = ?`).run(id), /history is protected/);
     assert.throws(() => sqlite.prepare(`DELETE FROM balance_snapshots`).run(), /history is protected/);
-    const extra = createManualTransaction({ accountId: acc, date: "2025-02-02", amountMinor: -1_00, description: "OOPS" }, "ui");
-    undoAudit(recentAudit(5).find((a) => a.action === "create_transaction")!.id, "ui");
-    assert.equal(sqlite.prepare(`SELECT 1 FROM transactions WHERE id = ?`).get(extra), undefined);
   });
 
   test("the audit log is append-only", () => {
     assert.throws(() => sqlite.prepare(`DELETE FROM audit_log`).run(), /can't be deleted/);
     assert.throws(() => sqlite.prepare(`UPDATE audit_log SET summary = 'x'`).run(), /can't be edited/);
-    assert.ok(recentAudit(10).some((a) => a.undone)); // undo still marks entries undone
+    assert.throws(() => sqlite.prepare(`UPDATE audit_log SET undone = 1`).run(), /can't be edited/);
   });
 
   test("missing protections are found and put back", () => {

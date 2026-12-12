@@ -12,7 +12,6 @@ process.env.FINANCE_ROOT = path.resolve(import.meta.dirname, "..");
 process.env.FINANCE_FX_OFFLINE = "1";
 
 const { getSqlite } = await import("../src/db/client");
-const { recentAudit, undoAudit } = await import("../src/lib/audit");
 const { createAccount, setBalanceSnapshot } = await import("../src/lib/services/accounts");
 const { importFromAgent, commitImport } = await import("../src/lib/import/pipeline");
 const { createManualTransaction, linkTransfer } = await import("../src/lib/services/transactions");
@@ -53,20 +52,21 @@ test("clean data checks out, and past months are recorded", () => {
   assert.equal(dailyHealth().issues.length, 0); // already ran today: the latest result
 });
 
-test("a transaction added inside a statement's period is caught, and clears on undo", () => {
+test("a transaction added inside a statement's period is caught, and clears once corrected", () => {
   createManualTransaction({ accountId: chq, date: "2025-02-14", amountMinor: -9_99, description: "EXTRA" }, "ui");
   const found = issues("statements");
   assert.equal(found.length, 1);
   assert.match(found[0].title, /no longer adds up/);
   assert.match(found[0].detail, /off by -9\.99/);
-  undoAudit(recentAudit(5).find((a) => a.action === "create_transaction")!.id, "ui");
+  // Transactions can't be deleted: an offsetting entry corrects it.
+  createManualTransaction({ accountId: chq, date: "2025-02-14", amountMinor: 9_99, description: "EXTRA (reversed)" }, "ui");
   assert.deepEqual(issues("statements"), []);
 });
 
 test("a statement's closing balance set again by hand is caught", () => {
   setBalanceSnapshot(chq, "2025-02-28", 3000_00, "manual", "ui");
   assert.match(issues("statements").map((i) => i.title).join(), /differs from its statement/);
-  undoAudit(recentAudit(5).find((a) => a.action === "set_balance")!.id, "ui");
+  setBalanceSnapshot(chq, "2025-02-28", 2950_00, "manual", "ui");
   assert.deepEqual(issues("statements"), []);
 });
 

@@ -12,7 +12,6 @@ process.env.FINANCE_FX_OFFLINE = "1";
 mock.timers.enable({ apis: ["Date"], now: new Date("2024-06-10T12:00:00") });
 
 const { getSqlite, getReadOnlySqlite } = await import("../src/db/client");
-const { recentAudit, undoAudit, UndoConflictError } = await import("../src/lib/audit");
 const { positionOf, updateMetalPrices } = await import("../src/lib/metals");
 const { createAccount, listAccounts, setBalanceSnapshot } = await import("../src/lib/services/accounts");
 const { assetSummary, deleteHolding, recordHolding, setMetalPrice, setPurity } = await import("../src/lib/services/assets");
@@ -24,7 +23,6 @@ getSqlite()
   .run();
 setMetalPrice("XAU", "2024-06-03", 2000, "system");
 setMetalPrice("XAU", "2025-01-02", 2500, "system");
-const last = (action: string) => recentAudit(500).find((e) => e.action === action)!.id;
 
 const gold = createAccount(
   {
@@ -121,16 +119,16 @@ test("positionOf: all sold leaves zero cost; a missing price makes cost unknown"
   assert.equal(positionOf([{ date: "2024-01-01", quantity: 1, amount_minor: null }]).cost_minor, null);
 });
 
-test("no balances on a metal holding; deleting a trade is undoable", () => {
+test("no balances on a metal holding; a trade deleted by mistake is recorded again", () => {
   assert.throws(() => setBalanceSnapshot(gold, "2025-01-01", 1, "manual", "system"), /record a purchase or sale/);
   const sale = assetSummary(gold).holdings.find((h) => h.quantity < 0)!;
   deleteHolding(sale.id, "system");
   assert.equal(assetSummary(gold, "2025-02-01").quantity, 4);
-  undoAudit(last("delete_holding"), "ui");
+  recordHolding(gold, { date: sale.date, quantity: sale.quantity, amountMinor: sale.amount_minor, notes: sale.notes }, "ui");
   assert.equal(assetSummary(gold, "2025-02-01").quantity, 3);
 });
 
-test("a downloaded price never replaces one set by hand; price undo restores the old one", () => {
+test("a downloaded price never replaces one set by hand", () => {
   getSqlite()
     .prepare(
       `INSERT INTO market_prices (symbol, date, price_usd, source) VALUES ('XAU', '2025-01-02', 9999, 'gold-api')
@@ -140,29 +138,8 @@ test("a downloaded price never replaces one set by hand; price undo restores the
   assert.equal(assetSummary(gold, "2025-02-01").price_usd, 2500);
   setMetalPrice("XAU", "2025-01-02", 2600, "system");
   assert.equal(assetSummary(gold, "2025-02-01").price_usd, 2600);
-  undoAudit(last("set_metal_price"), "ui");
+  setMetalPrice("XAU", "2025-01-02", 2500, "system");
   assert.equal(assetSummary(gold, "2025-02-01").price_usd, 2500);
-});
-
-test("creating the holding can't be undone once trades were added", () => {
-  const id = createAccount(
-    {
-      name: "Bar",
-      type: "other_asset",
-      currency: "CAD",
-      country: "CA",
-      metal: { symbol: "XAU", unit: "kg", purity: null },
-      firstHolding: { quantity: 1, amountMinor: null },
-    },
-    "system",
-  ).id;
-  const created = last("create_account");
-  recordHolding(id, { date: "2024-07-01", quantity: 0.5, amountMinor: null }, "system");
-  assert.throws(() => undoAudit(created, "ui"), UndoConflictError);
-  undoAudit(last("record_holding"), "ui");
-  undoAudit(created, "ui");
-  const left = getSqlite().prepare(`SELECT (SELECT count(*) FROM asset_holdings WHERE account_id = ?) + (SELECT count(*) FROM accounts WHERE id = ?) AS n`).get(id, id) as { n: number };
-  assert.equal(left.n, 0);
 });
 
 test("validation", () => {

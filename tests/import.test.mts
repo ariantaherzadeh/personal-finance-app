@@ -21,7 +21,6 @@ const { createAccount, listAccounts } = await import("../src/lib/services/accoun
 const { importFromAgent, commitImport, getImport } = await import("../src/lib/import/pipeline");
 const { bulkCategorize, listTransactions } = await import("../src/lib/services/transactions");
 const { resolveCategory } = await import("../src/lib/services/catalog");
-const { undoAudit } = await import("../src/lib/audit");
 const { parseMoneyToken } = await import("../src/lib/money");
 const { runReadOnlyQuery } = await import("../src/mcp/query");
 const { convertMinor, invalidateFxCache } = await import("../src/lib/fx");
@@ -137,9 +136,6 @@ describe("agent write tools", () => {
     bulkCategorize({ pattern: "starbucks", categoryId: coffee.id, createRule: true }, "agent");
     assert.equal(listTransactions({ categoryId: coffee.id }).total, 2);
 
-    const auditId = (getSqlite().prepare(`SELECT id FROM audit_log WHERE action = 'update_transactions' ORDER BY id DESC`).get() as { id: number }).id;
-    undoAudit(auditId, "agent");
-    assert.equal(listTransactions({ categoryId: coffee.id }).total, 0);
   });
 });
 

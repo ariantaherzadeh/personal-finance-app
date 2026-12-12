@@ -431,7 +431,7 @@ export const storedFiles = sqliteTable(
   (t) => [uniqueIndex("stored_files_sha256").on(t.sha256), uniqueIndex("stored_files_path").on(t.path)],
 );
 
-/** Every write made through the app or the agent, with enough data to undo it. */
+/** Every write made through the app or the agent: the change history. Append-only. */
 export const auditLog = sqliteTable("audit_log", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   at: text("at").notNull().default(now),
@@ -440,8 +440,9 @@ export const auditLog = sqliteTable("audit_log", {
   summary: text("summary").notNull(),
   /** JSON: the change that was made. */
   details: text("details"),
-  /** JSON: list of {table, id, before} used by undo; null if not undoable. */
+  /** No longer written (undo was removed); older entries may still hold their undo steps. */
   undo: text("undo"),
+  /** No longer written (undo was removed); true on older entries that were undone. */
   undone: integer("undone", { mode: "boolean" }).notNull().default(false),
 });
 

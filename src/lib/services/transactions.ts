@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { getSqlite } from "@/db/client";
-import { atomic, recordAudit, transactionsGuard, type Actor, type Guard, type UndoOp } from "@/lib/audit";
+import { atomic, recordAudit, type Actor } from "@/lib/audit";
 import { fingerprint } from "@/lib/money";
 import { normalizeLast4 } from "./accounts";
 import { createRule, loadRules, ruleMatches, rulePatch, type RuleInput } from "./rules";
@@ -128,7 +128,7 @@ export function getTransaction(id: number): TransactionRow | undefined {
   return listTransactions({ id, limit: 1 }).rows[0];
 }
 
-/** Updates fields on many transactions at once, with an undoable audit entry. */
+/** Updates fields on many transactions at once, logged with what each field was before. */
 export function updateTransactions(ids: number[], rawPatch: TransactionPatch, actor: Actor, label?: string) {
   const blankToNull = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() ? v.trim() : null);
   const patch: TransactionPatch = { ...rawPatch };
@@ -138,39 +138,26 @@ export function updateTransactions(ids: number[], rawPatch: TransactionPatch, ac
   if (!ids.length || !keys.length) return { updated: 0 };
   const cols = keys.map((k) => PATCH_COLUMNS[k]);
   const sqlite = getSqlite();
-  const undo: UndoOp[] = [];
+  const before: Record<number, Record<string, string | number | null>> = {};
   return atomic(() => {
     const read = sqlite.prepare(`SELECT ${cols.join(", ")} FROM transactions WHERE id = ?`);
     const write = sqlite.prepare(
       `UPDATE transactions SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`,
     );
     for (const id of ids) {
-      const before = read.get(id) as Record<string, string | number | null> | undefined;
-      if (!before) continue;
-      undo.push({
-        sql: `UPDATE transactions SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`,
-        params: [...cols.map((c) => before[c]), id],
-      });
+      const row = read.get(id) as Record<string, string | number | null> | undefined;
+      if (!row) continue;
+      before[id] = row;
       write.run(...keys.map((k) => patch[k] ?? null), id);
     }
-    const changed = undo.map((u) => u.params[u.params.length - 1] as number);
+    const updated = Object.keys(before).length;
     recordAudit({
       actor,
       action: "update_transactions",
-      summary: label ?? `Updated ${cols.join(", ")} on ${undo.length} transaction(s)`,
-      details: { ids, patch },
-      undo,
-      // Only the columns this change set: editing other fields since doesn't block undoing it.
-      guards: [
-        {
-          label: changed.length === 1 ? `transaction #${changed[0]}` : `some of these ${changed.length} transactions`,
-          sql: `SELECT json_group_array(json_array(id, ${cols.join(", ")})) AS state
-                FROM (SELECT * FROM transactions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id)`,
-          params: [JSON.stringify(changed)],
-        },
-      ],
+      summary: label ?? `Updated ${cols.join(", ")} on ${updated} transaction(s)`,
+      details: { patch, before },
     });
-    return { updated: undo.length };
+    return { updated };
   });
 }
 
@@ -295,21 +282,10 @@ export function linkTransfer(outId: number, inId: number, actor: Actor) {
       actor,
       action: "link_transfer",
       summary: `Linked transactions #${outId} and #${inId} as a transfer`,
-      undo: [outId, inId].map((id) => ({ sql: `UPDATE transactions SET transfer_id = NULL WHERE id = ?`, params: [id] })),
-      guards: [transferGuard(outId, inId)],
+      details: { transfer_id: tid, ids: [outId, inId] },
     });
     return tid;
   });
-}
-
-/** Undo of a link/unlink requires both sides to still be in the same transfer state. */
-function transferGuard(...ids: number[]): Guard {
-  return {
-    label: `the transfer link on #${ids.join(" and #")}`,
-    sql: `SELECT json_group_array(json_array(id, transfer_id)) AS state
-          FROM (SELECT id, transfer_id FROM transactions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id)`,
-    params: [JSON.stringify(ids)],
-  };
 }
 
 export function unlinkTransfer(transactionId: number, actor: Actor) {
@@ -325,8 +301,7 @@ export function unlinkTransfer(transactionId: number, actor: Actor) {
       actor,
       action: "unlink_transfer",
       summary: `Unlinked transfer on #${transactionId}`,
-      undo: ids.map((r) => ({ sql: `UPDATE transactions SET transfer_id = ? WHERE id = ?`, params: [row.transfer_id, r.id] })),
-      guards: [transferGuard(...ids.map((r) => r.id))],
+      details: { transfer_id: row.transfer_id, ids: ids.map((r) => r.id) },
     });
   });
 }
@@ -360,61 +335,33 @@ export function addToGroup(groupId: number, transactionIds: number[], actor: Act
   const sqlite = getSqlite();
   const group = sqlite.prepare(`SELECT name FROM groups WHERE id = ?`).get(groupId) as { name: string } | undefined;
   if (!group) throw new Error(`No group ${groupId}`);
-  const undo: UndoOp[] = [];
   return atomic(() => {
     const ins = sqlite.prepare(`INSERT OR IGNORE INTO transaction_groups (transaction_id, group_id) VALUES (?, ?)`);
-    for (const id of transactionIds) {
-      if (ins.run(id, groupId).changes) {
-        undo.push({ sql: `DELETE FROM transaction_groups WHERE transaction_id = ? AND group_id = ?`, params: [id, groupId] });
-      }
-    }
-    const added = undo.map((u) => u.params[0] as number);
+    const added = transactionIds.filter((id) => ins.run(id, groupId).changes > 0);
     recordAudit({
       actor,
       action: "add_to_group",
-      summary: `Added ${undo.length} transaction(s) to "${group.name}"`,
-      undo,
-      guards: [groupGuard(`"${group.name}"`, groupId, added)],
+      summary: `Added ${added.length} transaction(s) to "${group.name}"`,
+      details: { group_id: groupId, ids: added },
     });
-    return { added: undo.length };
+    return { added: added.length };
   });
-}
-
-/**
- * Undo of adding to / removing from a group requires the same transactions to still exist and
- * still be in (or out of) the group: e.g. not once their import was undone.
- */
-function groupGuard(label: string, groupId: number, ids: number[]): Guard {
-  return {
-    label: `${label} (its transactions were changed since)`,
-    sql: `SELECT (SELECT json_group_array(id) FROM (SELECT id FROM transactions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id)) AS present,
-                 (SELECT json_group_array(transaction_id) FROM (SELECT transaction_id FROM transaction_groups
-                    WHERE group_id = ? AND transaction_id IN (SELECT value FROM json_each(?)) ORDER BY transaction_id)) AS members`,
-    params: [JSON.stringify(ids), groupId, JSON.stringify(ids)],
-  };
 }
 
 export function removeFromGroup(groupId: number, transactionIds: number[], actor: Actor) {
   const sqlite = getSqlite();
   const group = sqlite.prepare(`SELECT name FROM groups WHERE id = ?`).get(groupId) as { name: string } | undefined;
   if (!group) throw new Error(`No group ${groupId}`);
-  const undo: UndoOp[] = [];
   return atomic(() => {
     const del = sqlite.prepare(`DELETE FROM transaction_groups WHERE transaction_id = ? AND group_id = ?`);
-    for (const id of transactionIds) {
-      if (del.run(id, groupId).changes) {
-        undo.push({ sql: `INSERT OR IGNORE INTO transaction_groups (transaction_id, group_id) VALUES (?, ?)`, params: [id, groupId] });
-      }
-    }
-    const removed = undo.map((u) => u.params[0] as number);
+    const removed = transactionIds.filter((id) => del.run(id, groupId).changes > 0);
     recordAudit({
       actor,
       action: "remove_from_group",
-      summary: `Removed ${undo.length} transaction(s) from "${group.name}"`,
-      undo,
-      guards: [groupGuard(`"${group.name}"`, groupId, removed)],
+      summary: `Removed ${removed.length} transaction(s) from "${group.name}"`,
+      details: { group_id: groupId, ids: removed },
     });
-    return { removed: undo.length };
+    return { removed: removed.length };
   });
 }
 
@@ -470,9 +417,7 @@ export function createManualTransaction(
       actor,
       action: "create_transaction",
       summary: `Added transaction "${desc}" ${(input.amountMinor / 100).toFixed(2)} on ${input.date}`,
-      undo: [{ sql: `DELETE FROM transactions WHERE id = ?`, params: [id] }],
-      // Not once it has been edited, linked as a transfer or added to a trip: undo those first.
-      guards: [transactionsGuard(`transaction #${id}`, "id", id)],
+      details: { id, ...input },
   });
   return id;
   });

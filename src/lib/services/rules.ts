@@ -174,8 +174,6 @@ export function createRule(input: RuleInput, actor: Actor): number {
       action: "create_rule",
       summary: `Rule: ${described}`,
       details: row,
-      undo: [{ sql: `DELETE FROM rules WHERE id = ?`, params: [id] }],
-      guards: [{ label: "the rule", sql: `SELECT json_array(${cols.join(", ")}) AS state FROM rules WHERE id = ?`, params: [id] }],
     });
     return id;
   });
@@ -186,7 +184,6 @@ export function deleteRule(id: number, actor: Actor) {
   const rule = listRules().find((r) => r.id === id);
   if (!rule) throw new Error(`No rule ${id}`);
   const raw = sqlite.prepare(`SELECT * FROM rules WHERE id = ?`).get(id) as Record<string, string | number | null>;
-  const cols = Object.keys(raw);
   atomic(() => {
     // Staged rows it matched keep their values; they just stop being fixed by the rule.
     sqlite.prepare(`DELETE FROM rules WHERE id = ?`).run(id);
@@ -194,8 +191,7 @@ export function deleteRule(id: number, actor: Actor) {
       actor,
       action: "delete_rule",
       summary: `Deleted rule: ${describeRule(rule)}`,
-      undo: [{ sql: `INSERT INTO rules (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, params: Object.values(raw) }],
-      guards: [{ label: "the rule", sql: `SELECT count(*) AS n FROM rules WHERE id = ?`, params: [id] }],
+      details: { rule: raw },
     });
   });
 }

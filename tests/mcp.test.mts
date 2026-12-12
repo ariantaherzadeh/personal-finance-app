@@ -28,7 +28,8 @@ const call = async (name: string, args: Record<string, unknown> = {}) => {
 test("lists tools", async () => {
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name);
-  for (const n of ["query_sql", "stage_statement", "bulk_categorize", "undo_change"]) assert.ok(names.includes(n), n);
+  for (const n of ["query_sql", "stage_statement", "bulk_categorize", "recent_changes"]) assert.ok(names.includes(n), n);
+  assert.ok(!names.includes("undo_change"), "there is no undo");
 });
 
 test("agent import flow end to end", async () => {

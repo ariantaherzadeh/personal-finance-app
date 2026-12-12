@@ -243,7 +243,7 @@ export function keyForTransaction(transactionId: number): string {
  * Records a decision about a recurring charge: it's a subscription you have (active), you stopped it
  * (cancelled), or it isn't one (ignored). "clear" forgets the decision, so it can be suggested again.
  * Optionally sets the name shown and the cadence (for one the app can't work out, e.g. a yearly
- * charge seen once). Logged and undoable.
+ * charge seen once). Logged in the change history.
  */
 export function setSubscription(
   input: { key: string; status: SubscriptionStatus | "clear"; name?: string | null; cadence?: Cadence | null; notes?: string | null },
@@ -281,25 +281,6 @@ export function setSubscription(
       action: "set_subscription",
       summary: `${verb}: ${label}`,
       details: { ...input, key },
-      // Undo runs these last to first: remove what's there now, then put back what was.
-      undo: [
-        ...(prev
-          ? [
-              {
-                sql: `INSERT INTO subscriptions (id, key, name, status, cadence, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-                params: [prev.id, prev.key, prev.name, prev.status, prev.cadence, prev.notes, prev.created_at, prev.updated_at],
-              },
-            ]
-          : []),
-        { sql: `DELETE FROM subscriptions WHERE key = ?`, params: [key] },
-      ],
-      guards: [
-        {
-          label: `the subscription "${label}"`,
-          sql: `SELECT name, status, cadence, notes FROM subscriptions WHERE key = ?`,
-          params: [key],
-        },
-      ],
     });
     return { key, status: input.status };
   });

@@ -180,7 +180,7 @@ export default async function SubscriptionsPage() {
               {subs.ignored.map((s) => (
                 <li key={s.key} className="flex items-center justify-between gap-2">
                   <span>{s.name}</span>
-                  <Decide s={s} status="clear" label="Undo" />
+                  <Decide s={s} status="clear" label="Suggest it again" />
                 </li>
               ))}
             </ul>

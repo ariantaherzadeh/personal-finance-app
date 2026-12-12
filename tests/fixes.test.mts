@@ -14,7 +14,7 @@ const { getSqlite } = await import("../src/db/client");
 const { createAccount, listAccounts, setAccountArchived, setBalanceSnapshot, daysAgo } = await import("../src/lib/services/accounts");
 const { commitImport, getImport, importFromAgent } = await import("../src/lib/import/pipeline");
 const { createManualTransaction, linkTransfer, listTransactions, unlinkTransfer } = await import("../src/lib/services/transactions");
-const { recentAudit, undoAudit } = await import("../src/lib/audit");
+const { recentAudit } = await import("../src/lib/audit");
 const { netWorth, netWorthHistory } = await import("../src/lib/services/reports");
 
 const fixture = (f: string) => path.join(import.meta.dirname, "fixtures", f);
@@ -84,31 +84,20 @@ describe("transfer links", () => {
   });
 });
 
-describe("undoing an import", () => {
-  test("also puts the account's earlier balance back", () => {
+describe("committing an import", () => {
+  test("sets the statement's balance and logs the one it replaced", () => {
     const chq = account("Chequing");
     setBalanceSnapshot(chq, "2025-10-31", 100000, "opening", "system");
+    setBalanceSnapshot(chq, "2025-11-30", 50000, "manual", "system");
     const balance = () => listAccounts({ date: "2025-12-31" }).find((x) => x.id === chq)!.balance_minor;
     const { importId } = importFromAgent(chq, fixture("chequing-nov.csv"), nov);
     commitImport(importId, "system");
     assert.equal(balance(), 225494);
-    undoAudit(recentAudit(5).find((e) => e.action === "commit_import")!.id, "ui");
-    assert.equal(listTransactions({ accountId: chq }).total, 0);
-    assert.equal(balance(), 100000);
-    assert.equal(getImport(importId).import.status, "staged");
-    // Committing again after the undo works and restores the statement balance.
-    commitImport(importId, "system");
-    assert.equal(balance(), 225494);
-  });
-
-  test("restores a balance it replaced on the same date", () => {
-    const chq = account("Chequing B");
-    setBalanceSnapshot(chq, "2025-11-30", 50000, "manual", "system");
-    const { importId } = importFromAgent(chq, fixture("chequing-nov.csv"), nov);
-    commitImport(importId, "system");
-    undoAudit(recentAudit(5).find((e) => e.action === "commit_import")!.id, "ui");
+    assert.equal(getImport(importId).import.status, "committed");
+    const entry = recentAudit(5).find((e) => e.action === "commit_import")!;
+    assert.deepEqual(JSON.parse(entry.details!).replaced_balance, { balance_minor: 50000, source: "manual", import_id: null });
     const snap = getSqlite().prepare(`SELECT balance_minor, source FROM balance_snapshots WHERE account_id = ? AND date = '2025-11-30'`).get(chq);
-    assert.deepEqual({ ...(snap as object) }, { balance_minor: 50000, source: "manual" });
+    assert.deepEqual({ ...(snap as object) }, { balance_minor: 225494, source: "statement" });
   });
 });
 
