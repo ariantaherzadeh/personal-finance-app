@@ -5,7 +5,8 @@ import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3"
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import * as schema from "./schema";
 import { dailyBackup, localDate } from "./backups";
-import { appliedVersion, backupBeforeMigrate } from "./migrations";
+import { appliedVersion, backupBeforeMigrate, dataDigest, declaredDataChanges, digestDifferences, pendingMigrations } from "./migrations";
+import { allowHistoryChange, installProtections, registerProtectionFunction } from "./protect";
 import { seedDefaults } from "./seed";
 import { registerSqlFunctions } from "../lib/fx";
 import { registerAssetFunctions } from "../lib/metals";
@@ -40,7 +41,10 @@ const g = globalThis as unknown as {
  * that is busy, so the rate lookup needs its own.
  */
 function ratesConnection(): Database.Database {
-  g.__financeRates ??= new Database(DB_PATH, { readonly: true, fileMustExist: true });
+  if (!g.__financeRates) {
+    g.__financeRates = new Database(DB_PATH, { readonly: true, fileMustExist: true });
+    registerProtectionFunction(g.__financeRates);
+  }
   return g.__financeRates;
 }
 
@@ -53,12 +57,12 @@ function open(): Handles {
   // Migrations that rebuild a table (DROP + re-create) must run with foreign keys off, or the
   // DROP cascades into child tables. The pragma is ignored inside a transaction, so set it here.
   sqlite.pragma("foreign_keys = OFF");
+  registerProtectionFunction(sqlite);
   const migrationsFolder = path.join(ROOT, "drizzle");
-  backupBeforeMigrate(sqlite, DB_PATH, migrationsFolder);
-  migrate(db, { migrationsFolder });
-  const broken = sqlite.pragma("foreign_key_check") as unknown[];
-  if (broken.length) throw new Error(`Database migration left ${broken.length} broken references: ${JSON.stringify(broken.slice(0, 5))}`);
+  const pending = pendingMigrations(sqlite, migrationsFolder);
+  if (pending.length) applyMigrations(sqlite, db, migrationsFolder, pending);
   sqlite.pragma("foreign_keys = ON");
+  installProtections(sqlite);
   const version = appliedVersion(sqlite);
   seedDefaults(db);
   registerSqlFunctions(sqlite, ratesConnection());
@@ -66,6 +70,43 @@ function open(): Handles {
   const handles = { sqlite, db, version, checkedAt: Date.now(), backupDay: "" };
   runDailyBackup(handles);
   return handles;
+}
+
+/**
+ * Applies pending database updates and checks they did only what they say. After a backup, it takes
+ * a fingerprint of the data (src/db/migrations.ts dataDigest), runs the updates, and compares. If
+ * any protected data changed and no update declared `-- finance:changes-data`, or a row now points
+ * at a missing one, the database is put back from the backup and the app refuses to start: an
+ * update can't silently rewrite your history.
+ */
+function applyMigrations(sqlite: Database.Database, db: DB, folder: string, pending: string[]) {
+  const backup = backupBeforeMigrate(sqlite, DB_PATH, folder);
+  const declared = declaredDataChanges(folder, pending);
+  const before = dataDigest(sqlite);
+  // A migration that declares it changes data may update or delete protected history.
+  const run = () => migrate(db, { migrationsFolder: folder });
+  if (declared.length) allowHistoryChange(run);
+  else run();
+  const problems: string[] = [];
+  const broken = sqlite.pragma("foreign_key_check") as unknown[];
+  if (broken.length) problems.push(`${broken.length} rows point at missing rows: ${JSON.stringify(broken.slice(0, 5))}`);
+  const changed = digestDifferences(before, dataDigest(sqlite));
+  if (changed.length && declared.length) {
+    console.error(`[finance] Database update changed data, as declared (${declared.join("; ")}): ${changed.join("; ")}`);
+  } else if (changed.length) {
+    problems.push(`it changed existing data without declaring it (-- finance:changes-data): ${changed.join("; ")}`);
+  }
+  if (!problems.length) return;
+  sqlite.close();
+  if (backup) {
+    for (const ext of ["-wal", "-shm"]) fs.rmSync(DB_PATH + ext, { force: true });
+    fs.copyFileSync(backup, DB_PATH);
+  }
+  throw new Error(
+    `Database update ${pending.join(", ")} was rejected: ${problems.join("; ")}. ` +
+      (backup ? `Your database was restored from ${backup}, unchanged. ` : "") +
+      "Run the previous version of the app until the update is fixed.",
+  );
 }
 
 /** Thrown when another copy of the app updated the database after this one started. */
@@ -123,6 +164,7 @@ export function getReadOnlySqlite(): Database.Database {
   getDb(); // make sure the file exists and is migrated
   if (!g.__financeRo) {
     const ro = new Database(DB_PATH, { readonly: true, fileMustExist: true });
+    registerProtectionFunction(ro); // so a refused write reports "readonly", not a missing function
     registerSqlFunctions(ro, ratesConnection());
     registerAssetFunctions(ro, ratesConnection());
     g.__financeRo = ro;

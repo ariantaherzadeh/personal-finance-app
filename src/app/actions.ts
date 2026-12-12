@@ -15,6 +15,7 @@ import { updateStagedRow } from "@/lib/import/review";
 import { toMinor } from "@/lib/money";
 import { addCard, createAccount, removeCard, setAccountArchived, setBalanceSnapshot, updateAccount } from "@/lib/services/accounts";
 import { createPerson, setPersonAliases } from "@/lib/services/people";
+import { acceptHistoryChanges, runHealthCheck } from "@/lib/services/health";
 import { keyForTransaction, setSubscription, type Cadence, type SubscriptionStatus } from "@/lib/services/subscriptions";
 import { createCategory, createGroup, createProperty, setBudget } from "@/lib/services/catalog";
 import {
@@ -499,4 +500,27 @@ export async function trackTransactionSubscriptionAction(_: ActionState, f: Form
   }
   refresh();
   return { message: "Added to Subscriptions" };
+}
+
+// ---------- Data checks ----------
+
+export async function runHealthCheckAction(): Promise<ActionState> {
+  try {
+    const run = runHealthCheck();
+    refresh();
+    return { message: run.issues.length ? `${run.issues.length} problem(s) found` : "Everything checks out" };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Records the current figures for past months as correct, after an intended change in how they're calculated. */
+export async function acceptHistoryChangesAction(): Promise<ActionState> {
+  try {
+    const r = acceptHistoryChanges("ui");
+    refresh();
+    return { message: `Accepted ${r.accepted} figure(s)` };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }

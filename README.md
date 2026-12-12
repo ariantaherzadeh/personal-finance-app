@@ -108,6 +108,21 @@ When a new version of the app changes the database structure, the update is appl
 - **Safety checks:** each update runs all-or-nothing. Afterwards the app checks that no row points at a missing one, and won't start if any does.
 - **Out-of-date copies stop:** the web app and Claude's `finance` connection run separately. If one restarts with a newer version and updates the database, the other refuses to read or write until it's restarted too (stop and start the app; reconnect the `finance` server in Claude Code), so old code never writes to a newer structure.
 
+## Keeping the numbers true
+
+Three safeguards make sure figures don't drift and history can't be rewritten quietly.
+
+- **Data checks** (the Data checks page, run daily; Claude's `check_data_health` runs it on demand):
+  - **Statements still add up:** every imported statement's opening balance plus the transactions now in the app for its dates must equal its closing balance. That closing balance must still be the one recorded for its last day. Your bank's statements are the ground truth.
+  - **Past months haven't moved:** each account's balance and your net worth at every month-end are recorded the first time a month is checked. If a figure later changes while the data behind it didn't, the calculation changed. That is reported until you accept the new figures, which you should do only for an intended fix.
+  - **The data is consistent:** transfers have both sides, amounts are whole cents in the account's currency, and no row points at a missing one.
+  - Any problem shows as a warning on the Overview.
+- **History protection, in the database itself:**
+  - A transaction's account, date, amount, currency, statement text and card can't be changed, by the app or anything else. Category, description, notes, person and property stay editable.
+  - Transactions and balances are removed only by undoing the change that added them.
+  - The change history can't be edited or deleted.
+- **Database updates check themselves:** each update fingerprints your data before and after. If it changed existing data without declaring it, the app restores the backup and refuses to start. A bug in an update can't silently rewrite your history.
+
 ## Claude access (MCP)
 
 `src/mcp/server.mts` is an MCP server over the same code the UI uses. It's registered for Claude Code in `.mcp.json`, so Claude Code opened in this folder has it automatically (approve it on first use).

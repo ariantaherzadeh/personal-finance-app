@@ -12,6 +12,7 @@ process.env.FINANCE_ROOT = path.resolve(import.meta.dirname, "..");
 process.env.FINANCE_FX_OFFLINE = "1";
 
 const { getSqlite } = await import("../src/db/client");
+const { allowHistoryChange } = await import("../src/db/protect");
 const { atomic, recordAudit, recentAudit, undoAudit, undoBlocker, UndoConflictError } = await import("../src/lib/audit");
 const { createAccount, getAccount, setBalanceSnapshot } = await import("../src/lib/services/accounts");
 const { commitImport, discardImport, getImport, importFromAgent } = await import("../src/lib/import/pipeline");
@@ -105,9 +106,10 @@ describe("undo refuses when things changed since", () => {
       sqlite.prepare(`INSERT INTO people (name) VALUES ('Old')`).run();
       return recordAudit({ actor: "system", action: "old", summary: "old style", undo: [] });
     });
-    sqlite
-      .prepare(`UPDATE audit_log SET undo = ? WHERE id = ?`)
-      .run(JSON.stringify([{ sql: `DELETE FROM people WHERE name = 'Old'`, params: [] }]), id);
+    // Rewrite the entry in the old format (the audit log is otherwise append-only).
+    allowHistoryChange(() =>
+      sqlite.prepare(`UPDATE audit_log SET undo = ? WHERE id = ?`).run(JSON.stringify([{ sql: `DELETE FROM people WHERE name = 'Old'`, params: [] }]), id),
+    );
     undoAudit(id, "ui");
     assert.equal((sqlite.prepare(`SELECT count(*) AS n FROM people WHERE name = 'Old'`).get() as { n: number }).n, 0);
   });

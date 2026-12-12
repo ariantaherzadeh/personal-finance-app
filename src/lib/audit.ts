@@ -1,4 +1,5 @@
 import { getSqlite } from "@/db/client";
+import { allowHistoryChange } from "@/db/protect";
 
 export type Actor = "ui" | "agent" | "system";
 
@@ -90,7 +91,10 @@ export function undoAudit(id: number, actor: Actor): { ok: true; summary: string
     const conflict = conflictMessage(row);
     if (conflict) throw new UndoConflictError(conflict);
     const { ops } = storedUndo(row);
-    for (const op of [...ops].reverse()) sqlite.prepare(op.sql).run(...op.params);
+    // Undo is the one way history is removed (see src/db/protect.ts).
+    allowHistoryChange(() => {
+      for (const op of [...ops].reverse()) sqlite.prepare(op.sql).run(...op.params);
+    });
     sqlite.prepare(`UPDATE audit_log SET undone = 1 WHERE id = ?`).run(id);
     recordAudit({ actor, action: "undo", summary: `Undid #${id}: ${row.summary}`, details: { auditId: id } });
     return { ok: true as const, summary: row.summary };

@@ -444,3 +444,31 @@ export const auditLog = sqliteTable("audit_log", {
   undo: text("undo"),
   undone: integer("undone", { mode: "boolean" }).notNull().default(false),
 });
+
+/**
+ * Figures the data check recorded for a closed month, to notice if they later change with no change
+ * to the data behind them (a calculation regression). subject: "account:<id>" or "net_worth:USD".
+ * inputs: a summary of the raw data the figure comes from. Maintained by src/lib/services/health.ts;
+ * these are derived records, so writes to them aren't in the audit log.
+ */
+export const historyCheckpoints = sqliteTable(
+  "history_checkpoints",
+  {
+    subject: text("subject").notNull(),
+    asOf: text("as_of").notNull(),
+    valueMinor: integer("value_minor").notNull(),
+    inputs: text("inputs").notNull(),
+    recordedAt: text("recorded_at").notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.subject, t.asOf] })],
+);
+
+/** Results of each run of the data check (src/lib/services/health.ts). */
+export const healthRuns = sqliteTable("health_runs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ranAt: text("ran_at").notNull().default(now),
+  /** JSON list of problems found; empty when everything checks out. */
+  issues: text("issues").notNull(),
+  /** JSON: how much was checked (statements, months, accounts). */
+  summary: text("summary").notNull(),
+});

@@ -25,6 +25,7 @@ const NAV = [
   { href: "/groups", label: "Trips & groups" },
   { href: "/properties", label: "Rental property" },
   { href: "/categories", label: "Categories & rules" },
+  { href: "/health", label: "Data checks" },
   { href: "/settings", label: "Settings & history" },
 ];
 
