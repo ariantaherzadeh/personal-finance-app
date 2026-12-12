@@ -32,6 +32,7 @@ const people = await import("../lib/services/people");
 const reports = await import("../lib/services/reports");
 const rules = await import("../lib/services/rules");
 const subs = await import("../lib/services/subscriptions");
+const health = await import("../lib/services/health");
 const tx = await import("../lib/services/transactions");
 const { CONVENTIONS, runReadOnlyQuery, schemaDescription } = await import("./query");
 
@@ -71,6 +72,10 @@ How to work:
   from the day it's added at that day's market price x quantity x purity, then daily; there's no earlier history. Record later purchases and sales with record_metal_trade, not set_balance. The bank withdrawal
   that paid for it is a transfer (e.g. Transfers › Internal Transfer), not spending. A car or house: an asset account
   (vehicle / property) whose value the user updates now and then with set_balance.
+- Data checks: check_data_health re-checks every imported statement against the transactions, past month-end figures
+  against what was recorded, and data consistency. Run it after a bulk change or an import, and when a figure looks off.
+  Problems it reports are facts to explain to the user, never to hide: find the cause (a duplicate, a missing or changed
+  transaction) and propose a fix. Accepting changed past figures is the user's decision, made on the app's Data checks page.
 - Subscriptions (the app's Subscriptions page): recurring charges, grouped by a key made from the statement text. The app
   suggests charges that repeat on a schedule; the user decides. list_subscriptions shows them; set_subscription records a
   decision (active / cancelled / ignored) when the user tells you, e.g. "I cancelled Netflix" or "that's not a subscription".
@@ -663,6 +668,13 @@ tool("add_transaction", "Adds a transaction by hand (e.g. cash). Amount uses the
 
 tool("set_budget", "Sets a category's monthly budget (0 removes it). A category has one budget: setting it in one currency replaces one set in the other.", { category: categoryRef, amount: z.number().min(0), currency: z.enum(["CAD", "USD"]) }, (a) =>
   catalog.setBudget(catalog.resolveCategory(a.category).id, toMinor(a.amount), a.currency, "agent"),
+);
+
+tool(
+  "check_data_health",
+  "Runs the data check now: every imported statement still adds up (opening + transactions = closing) and its closing balance is still recorded; closed months' account balances and net worth haven't changed without a change to their data (a calculation regression); transfers have both sides, amounts are whole cents in the account's currency, no broken references, history protection in place. Returns the problems found (empty = all good).",
+  {},
+  () => health.runHealthCheck(),
 );
 
 tool(

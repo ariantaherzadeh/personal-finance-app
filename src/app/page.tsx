@@ -5,6 +5,7 @@ import { Badge, Bar, Card, Empty, Money, PageHeader, Segmented, Stat } from "@/c
 import { getSqlite } from "@/db/client";
 import { cashflowByMonth, netWorth, netWorthHistory, spendingByCategory, type PersonFilter } from "@/lib/services/reports";
 import { getDisplayCurrency } from "@/app/display-currency";
+import { dailyHealth } from "@/lib/services/health";
 import { listPeople } from "@/lib/services/people";
 import { today } from "@/lib/services/accounts";
 
@@ -43,6 +44,7 @@ export default async function Overview({ searchParams }: PageProps<"/">) {
   const uncategorized = (sqlite.prepare(`SELECT count(*) AS n FROM transactions WHERE category_id IS NULL AND transfer_id IS NULL`).get() as { n: number }).n;
   const staged = (sqlite.prepare(`SELECT count(*) AS n FROM imports WHERE status = 'staged'`).get() as { n: number }).n;
   const fxCount = (sqlite.prepare(`SELECT count(*) AS n FROM fx_rates`).get() as { n: number }).n;
+  const health = dailyHealth();
 
   const maxHistory = Math.max(1, ...history.map((h) => Math.abs(h.net_worth_minor)));
   const maxFlow = Math.max(1, ...flow.flatMap((f) => [f.income_minor, -f.expense_minor]));
@@ -58,6 +60,13 @@ export default async function Overview({ searchParams }: PageProps<"/">) {
           </div>
         }
       />
+
+      {health.issues.length > 0 && (
+        <Link href="/health" className="mb-4 block rounded-md border border-neg bg-surface px-3 py-2 text-sm">
+          <Badge tone="bad">Data check</Badge> {health.issues.length} problem{health.issues.length === 1 ? "" : "s"} found: some figures may not
+          match your statements or past results. See what and why →
+        </Link>
+      )}
 
       {(people.length === 0 || staged > 0 || uncategorized > 0 || fxCount === 0) && (
         <div className="mb-4 flex flex-wrap gap-2 text-sm">

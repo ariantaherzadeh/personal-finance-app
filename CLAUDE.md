@@ -44,11 +44,14 @@ Local-only Next.js 16 + SQLite (better-sqlite3, Drizzle) app. See README.md for 
 ## Rules
 
 - All business logic lives in `src/lib/` and is shared by the UI (`src/app/actions.ts`) and the MCP server (`src/mcp/server.mts`). Never put logic in only one of them.
-- Every write goes through a service function that runs inside `atomic()` and calls `recordAudit` with undo ops, plus guards describing what it changed (undo refuses if they no longer match). New write paths must do the same. Exception: staged import rows are a draft and edits to them aren't logged; committing them is.
+- Every write goes through a service function that runs inside `atomic()` and calls `recordAudit` with undo ops, plus guards describing what it changed (undo refuses if they no longer match). New write paths must do the same. Exceptions: staged import rows are a draft and edits to them aren't logged (committing them is); the data check's own records (`history_checkpoints`, `health_runs`) are derived and aren't logged.
+- History is protected by SQLite triggers (`src/db/protect.ts`): a transaction's account, date, amount, currency, statement text, card and import never change; transactions and balance snapshots are deleted only by undo; the audit log is append-only. Don't work around them. A feature that seems to need it (editing an amount, deleting a transaction) is a design question for the user first.
 - Money: integer cents (`*_minor`), owner's sign convention (negative = out / debt). Convert with `toMinor()`; never store floats. Exceptions: `fx_rates.rate` is a REAL rate, and `market_prices.price_usd` is whole US dollars per troy ounce (INTEGER); a value computed from them is rounded to cents before it's stored or added up.
 - Schema change: edit `src/db/schema.ts`, run `npm run db:generate`, commit the migration in `drizzle/`. Migrations run on startup, after an automatic backup to `data/backups/` (`src/db/migrations.ts`). There's also a daily backup to `data/backups/daily/` (`src/db/backups.ts`), and a process whose code is older than the database refuses to use it (`OutdatedAppError` in `src/db/client.ts`).
 - `data/` is the user's real financial data: never read, modify, or delete it unless the user asks. Use `.demo-data/` (`npm run demo:seed`) or tests' temp dirs for experiments.
-- Run `npm test`, `npm run typecheck` and `npm run lint` before calling work done.
+- Run `npm test`, `npm run typecheck` and `npm run lint` before calling work done. CI runs the same on every pull request, and `main` requires it to pass.
+- `tests/golden/reports.json` pins every report's numbers on a fixed household. If a change moves them, find out why. Only for an intended change, run `npm run test:golden` and say in the pull request which numbers moved and why.
+- The data check (`src/lib/services/health.ts`, Data checks page, `check_data_health`) re-verifies statements, past month-end figures and consistency daily. Never silence a check to make a problem go away.
 - `main` is protected on GitHub: no direct or force pushes. Work on a branch, push it, and open a pull request to merge.
 - Check UI changes in the demo app (`npm run demo:seed`, then the `finance-demo` launch config, port 3100), not on real
   data. The real app is the `finance` config on port 3000.
@@ -58,6 +61,7 @@ Local-only Next.js 16 + SQLite (better-sqlite3, Drizzle) app. See README.md for 
 ## Changing the database structure safely
 
 - **Consult first** when a change touches existing data: moving rows between tables or accounts, merging, splitting, reassigning, deleting, dropping a column or table that holds data, or changing what a value means. Before writing the migration, show the user a short plan: what changes, what happens to each kind of affected row (where it goes, what is kept, what is lost), and what can't be undone. Wait for their OK. Purely additive changes (a new table, a new nullable column, a new index) don't need this.
+- A migration may not change existing data in protected tables (`PROTECTED` in `src/db/migrations.ts`) unless it says so on its own line: `-- finance:changes-data <why>` (only after the user's OK, per the point above). Otherwise the app restores the backup and refuses to start. A migration that changes a protected transaction column must also run under that declaration, since the triggers allow it only then.
 - Read the SQL `db:generate` writes. If it rebuilds a table (`__new_<table>`), make sure nothing is dropped by accident; migrations run with foreign keys off and are followed by a `foreign_key_check`, so the app refuses to start on broken links.
 - Hand-written data steps (copying values before a column is dropped) go in the generated migration file, above the statements that drop anything.
 - Test every migration on a copy of a database built with the previous migrations (e.g. an old `.demo-data`), comparing counts and totals before and after: `npm run db:check -- <data dir>` does this on a copy.

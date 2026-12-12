@@ -102,15 +102,16 @@ add(amex.id, d("2025-12-02"), -145.88, "LOBLAWS #123 TORONTO", "Groceries");
 for (const m of ["10", "11", "12"]) {
   add(amex.id, d(`2025-${m}-04`), -16.99, `NETFLIX.COM 866-579-71${m}`, "Software & Streaming");
   add(chase.id, d(`2025-${m}-11`), -11.99, "SPOTIFY USA", "Software & Streaming");
-  add(chequing.id, d(`2025-${m}-18`), -65, "ROGERS WIRELESS PAYMENT", "Phone");
+  add(amex.id, d(`2025-${m}-18`), -65, "ROGERS WIRELESS PAYMENT", "Phone");
 }
 for (const m of ["10", "11", "12"]) add(chase.id, d(`2025-${m}-02`), -45, "IRONWORKS GYM BROOKLYN", "Fitness");
 const subs = await import("../src/lib/services/subscriptions");
 subs.setSubscription({ key: "NETFLIX.COM", status: "active", name: "Netflix" }, "system");
 subs.setSubscription({ key: "ROGERS WIRELESS PAYMENT", status: "active", name: "Rogers phone" }, "system");
 subs.setSubscription({ key: "IRONWORKS GYM BROOKLYN", status: "cancelled", name: "Ironworks gym" }, "system");
-const pay = add(amex.id, d("2025-11-28"), 450, "PAYMENT RECEIVED - THANK YOU");
-const payOut = add(chequing.id, d("2025-11-28"), -450, "AMEX BILL PAYMENT");
+// After the imported November chequing statement, so that statement still adds up (see Data checks).
+const pay = add(amex.id, d("2025-12-02"), 450, "PAYMENT RECEIVED - THANK YOU");
+const payOut = add(chequing.id, d("2025-12-02"), -450, "AMEX BILL PAYMENT");
 add(chase.id, d("2025-12-01"), 5200, "DIRECT DEP ACME US PAYROLL", "Salary");
 add(chase.id, d("2025-12-03"), -2400, "RENT BROOKLYN APT", "Rent");
 add(mortgage.id, d("2025-12-01"), 1350.0, "MORTGAGE PAYMENT PRINCIPAL", "Loan Payment");
