@@ -1,0 +1,952 @@
+{
+  "net_worth USD 2025-01-31": {
+    "assets": 87730059,
+    "liabilities": -54154460,
+    "net_worth": 33575599,
+    "accounts": [
+      [
+        "TD Chequing",
+        330000,
+        "CAD",
+        229342
+      ],
+      [
+        "Amex",
+        -57852,
+        "CAD",
+        -40206
+      ],
+      [
+        "Mortgage",
+        -77865000,
+        "CAD",
+        -54114254
+      ],
+      [
+        "Duplex",
+        125000000,
+        "CAD",
+        86871916
+      ],
+      [
+        "Chase",
+        578801,
+        "USD",
+        578801
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        50000
+      ]
+    ]
+  },
+  "net_worth USD 2025-02-28": {
+    "assets": 87643142,
+    "liabilities": -53732649,
+    "net_worth": 33910493,
+    "accounts": [
+      [
+        "TD Chequing",
+        515000,
+        "CAD",
+        355884
+      ],
+      [
+        "Amex",
+        -26517,
+        "CAD",
+        -18324
+      ],
+      [
+        "Mortgage",
+        -77730000,
+        "CAD",
+        -53714325
+      ],
+      [
+        "Duplex",
+        125000000,
+        "CAD",
+        86379656
+      ],
+      [
+        "Chase",
+        857602,
+        "USD",
+        857602
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        50000
+      ]
+    ]
+  },
+  "net_worth USD 2025-03-14": {
+    "assets": 88240007,
+    "liabilities": -53861071,
+    "net_worth": 34378936,
+    "accounts": [
+      [
+        "TD Chequing",
+        707000,
+        "CAD",
+        490121
+      ],
+      [
+        "Amex",
+        -99595,
+        "CAD",
+        -69043
+      ],
+      [
+        "Mortgage",
+        -77595000,
+        "CAD",
+        -53792028
+      ],
+      [
+        "Duplex",
+        125000000,
+        "CAD",
+        86655113
+      ],
+      [
+        "Chase",
+        1044773,
+        "USD",
+        1044773
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        50000
+      ]
+    ]
+  },
+  "net_worth USD 2025-03-31": {
+    "assets": 88240007,
+    "liabilities": -53860129,
+    "net_worth": 34379878,
+    "accounts": [
+      [
+        "TD Chequing",
+        707000,
+        "CAD",
+        490121
+      ],
+      [
+        "Amex",
+        -98235,
+        "CAD",
+        -68101
+      ],
+      [
+        "Mortgage",
+        -77595000,
+        "CAD",
+        -53792028
+      ],
+      [
+        "Duplex",
+        125000000,
+        "CAD",
+        86655113
+      ],
+      [
+        "Chase",
+        1044773,
+        "USD",
+        1044773
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        50000
+      ]
+    ]
+  },
+  "net_worth USD 2025-06-30": {
+    "assets": 97610078,
+    "liabilities": -56400632,
+    "net_worth": 41209446,
+    "accounts": [
+      [
+        "TD Chequing",
+        1202000,
+        "CAD",
+        876604
+      ],
+      [
+        "Amex",
+        -146547,
+        "CAD",
+        -106875
+      ],
+      [
+        "Mortgage",
+        -77190000,
+        "CAD",
+        -56293757
+      ],
+      [
+        "Duplex",
+        130000000,
+        "CAD",
+        94807468
+      ],
+      [
+        "Chase",
+        1876006,
+        "USD",
+        1876006
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        50000
+      ]
+    ]
+  },
+  "net_worth USD 2025-07-31": {
+    "assets": 98515994,
+    "liabilities": -56831678,
+    "net_worth": 41684316,
+    "accounts": [
+      [
+        "TD Chequing",
+        1439655,
+        "CAD",
+        1057948
+      ],
+      [
+        "Amex",
+        -146547,
+        "CAD",
+        -107692
+      ],
+      [
+        "Mortgage",
+        -77190000,
+        "CAD",
+        -56723986
+      ],
+      [
+        "Duplex",
+        130000000,
+        "CAD",
+        95532040
+      ],
+      [
+        "Chase",
+        1876006,
+        "USD",
+        1876006
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        50000
+      ]
+    ]
+  },
+  "spending USD H1 everyone": [
+    {
+      "category_id": 7,
+      "category": "Housing",
+      "spent_minor": 1440000,
+      "tx_count": 6
+    },
+    {
+      "category_id": 14,
+      "category": "Rental Property",
+      "spent_minor": 141639,
+      "tx_count": 2
+    },
+    {
+      "category_id": 32,
+      "category": "Travel",
+      "spent_minor": 124319,
+      "tx_count": 2
+    },
+    {
+      "category_id": 21,
+      "category": "Food",
+      "spent_minor": 62724,
+      "tx_count": 14
+    },
+    {
+      "category_id": 44,
+      "category": "Bills & Subscriptions",
+      "spent_minor": 14379,
+      "tx_count": 12
+    },
+    {
+      "category_id": null,
+      "category": "Uncategorized",
+      "spent_minor": 6420,
+      "tx_count": 1
+    }
+  ],
+  "spending USD H1 1": [
+    {
+      "category_id": 32,
+      "category": "Travel",
+      "spent_minor": 42319,
+      "tx_count": 1
+    },
+    {
+      "category_id": 21,
+      "category": "Food",
+      "spent_minor": 8616,
+      "tx_count": 7
+    },
+    {
+      "category_id": 44,
+      "category": "Bills & Subscriptions",
+      "spent_minor": 7185,
+      "tx_count": 6
+    }
+  ],
+  "spending USD H1 2": [
+    {
+      "category_id": 7,
+      "category": "Housing",
+      "spent_minor": 1440000,
+      "tx_count": 6
+    },
+    {
+      "category_id": 32,
+      "category": "Travel",
+      "spent_minor": 82000,
+      "tx_count": 1
+    },
+    {
+      "category_id": 21,
+      "category": "Food",
+      "spent_minor": 54108,
+      "tx_count": 7
+    },
+    {
+      "category_id": 44,
+      "category": "Bills & Subscriptions",
+      "spent_minor": 7194,
+      "tx_count": 6
+    },
+    {
+      "category_id": null,
+      "category": "Uncategorized",
+      "spent_minor": 6420,
+      "tx_count": 1
+    }
+  ],
+  "spending USD H1 joint": [
+    {
+      "category_id": 14,
+      "category": "Rental Property",
+      "spent_minor": 141639,
+      "tx_count": 2
+    }
+  ],
+  "budgets USD 2025-03": [
+    {
+      "category": "Groceries",
+      "set_minor": 30000,
+      "set_currency": "CAD",
+      "spent_minor": 4256,
+      "currency": "USD",
+      "budget_minor": 20797
+    },
+    {
+      "category": "Rent",
+      "set_minor": 240000,
+      "set_currency": "USD",
+      "spent_minor": 240000,
+      "currency": "USD",
+      "budget_minor": 240000
+    },
+    {
+      "category": "Restaurants",
+      "set_minor": 10000,
+      "set_currency": "USD",
+      "spent_minor": 11460,
+      "currency": "USD",
+      "budget_minor": 10000
+    }
+  ],
+  "budgets USD 2025-06": [
+    {
+      "category": "Groceries",
+      "set_minor": 30000,
+      "set_currency": "CAD",
+      "spent_minor": 8954,
+      "currency": "USD",
+      "budget_minor": 21879
+    },
+    {
+      "category": "Rent",
+      "set_minor": 240000,
+      "set_currency": "USD",
+      "spent_minor": 240000,
+      "currency": "USD",
+      "budget_minor": 240000
+    },
+    {
+      "category": "Restaurants",
+      "set_minor": 10000,
+      "set_currency": "USD",
+      "spent_minor": 2144,
+      "currency": "USD",
+      "budget_minor": 10000
+    }
+  ],
+  "groups USD": [
+    {
+      "name": "New York",
+      "kind": "trip",
+      "start_date": "2025-03-12",
+      "end_date": "2025-03-16",
+      "tx_count": 3,
+      "first_date": "2025-03-02",
+      "last_date": "2025-03-14",
+      "net_cost_minor": 133949
+    }
+  ],
+  "net_worth CAD 2025-01-31": {
+    "assets": 126234782,
+    "liabilities": -77922852,
+    "net_worth": 48311930,
+    "accounts": [
+      [
+        "TD Chequing",
+        330000,
+        "CAD",
+        330000
+      ],
+      [
+        "Amex",
+        -57852,
+        "CAD",
+        -57852
+      ],
+      [
+        "Mortgage",
+        -77865000,
+        "CAD",
+        -77865000
+      ],
+      [
+        "Duplex",
+        125000000,
+        "CAD",
+        125000000
+      ],
+      [
+        "Chase",
+        578801,
+        "USD",
+        832837
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        71945
+      ]
+    ]
+  },
+  "net_worth CAD 2025-02-28": {
+    "assets": 126828391,
+    "liabilities": -77756517,
+    "net_worth": 49071874,
+    "accounts": [
+      [
+        "TD Chequing",
+        515000,
+        "CAD",
+        515000
+      ],
+      [
+        "Amex",
+        -26517,
+        "CAD",
+        -26517
+      ],
+      [
+        "Mortgage",
+        -77730000,
+        "CAD",
+        -77730000
+      ],
+      [
+        "Duplex",
+        125000000,
+        "CAD",
+        125000000
+      ],
+      [
+        "Chase",
+        857602,
+        "USD",
+        1241036
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        72355
+      ]
+    ]
+  },
+  "net_worth CAD 2025-03-14": {
+    "assets": 127286210,
+    "liabilities": -77694595,
+    "net_worth": 49591615,
+    "accounts": [
+      [
+        "TD Chequing",
+        707000,
+        "CAD",
+        707000
+      ],
+      [
+        "Amex",
+        -99595,
+        "CAD",
+        -99595
+      ],
+      [
+        "Mortgage",
+        -77595000,
+        "CAD",
+        -77595000
+      ],
+      [
+        "Duplex",
+        125000000,
+        "CAD",
+        125000000
+      ],
+      [
+        "Chase",
+        1044773,
+        "USD",
+        1507085
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        72125
+      ]
+    ]
+  },
+  "net_worth CAD 2025-03-31": {
+    "assets": 127286210,
+    "liabilities": -77693235,
+    "net_worth": 49592975,
+    "accounts": [
+      [
+        "TD Chequing",
+        707000,
+        "CAD",
+        707000
+      ],
+      [
+        "Amex",
+        -98235,
+        "CAD",
+        -98235
+      ],
+      [
+        "Mortgage",
+        -77595000,
+        "CAD",
+        -77595000
+      ],
+      [
+        "Duplex",
+        125000000,
+        "CAD",
+        125000000
+      ],
+      [
+        "Chase",
+        1044773,
+        "USD",
+        1507085
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        72125
+      ]
+    ]
+  },
+  "net_worth CAD 2025-06-30": {
+    "assets": 133842939,
+    "liabilities": -77336547,
+    "net_worth": 56506392,
+    "accounts": [
+      [
+        "TD Chequing",
+        1202000,
+        "CAD",
+        1202000
+      ],
+      [
+        "Amex",
+        -146547,
+        "CAD",
+        -146547
+      ],
+      [
+        "Mortgage",
+        -77190000,
+        "CAD",
+        -77190000
+      ],
+      [
+        "Duplex",
+        130000000,
+        "CAD",
+        130000000
+      ],
+      [
+        "Chase",
+        1876006,
+        "USD",
+        2572379
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        68560
+      ]
+    ]
+  },
+  "net_worth CAD 2025-07-31": {
+    "assets": 134060564,
+    "liabilities": -77336547,
+    "net_worth": 56724017,
+    "accounts": [
+      [
+        "TD Chequing",
+        1439655,
+        "CAD",
+        1439655
+      ],
+      [
+        "Amex",
+        -146547,
+        "CAD",
+        -146547
+      ],
+      [
+        "Mortgage",
+        -77190000,
+        "CAD",
+        -77190000
+      ],
+      [
+        "Duplex",
+        130000000,
+        "CAD",
+        130000000
+      ],
+      [
+        "Chase",
+        1876006,
+        "USD",
+        2552869
+      ],
+      [
+        "Old savings",
+        50000,
+        "USD",
+        68040
+      ]
+    ]
+  },
+  "spending CAD H1 everyone": [
+    {
+      "category_id": 7,
+      "category": "Housing",
+      "spent_minor": 2044080,
+      "tx_count": 6
+    },
+    {
+      "category_id": 14,
+      "category": "Rental Property",
+      "spent_minor": 203000,
+      "tx_count": 2
+    },
+    {
+      "category_id": 32,
+      "category": "Travel",
+      "spent_minor": 179525,
+      "tx_count": 2
+    },
+    {
+      "category_id": 21,
+      "category": "Food",
+      "spent_minor": 89004,
+      "tx_count": 14
+    },
+    {
+      "category_id": 44,
+      "category": "Bills & Subscriptions",
+      "spent_minor": 20406,
+      "tx_count": 12
+    },
+    {
+      "category_id": null,
+      "category": "Uncategorized",
+      "spent_minor": 9188,
+      "tx_count": 1
+    }
+  ],
+  "spending CAD H1 1": [
+    {
+      "category_id": 32,
+      "category": "Travel",
+      "spent_minor": 61240,
+      "tx_count": 1
+    },
+    {
+      "category_id": 21,
+      "category": "Food",
+      "spent_minor": 12140,
+      "tx_count": 7
+    },
+    {
+      "category_id": 44,
+      "category": "Bills & Subscriptions",
+      "spent_minor": 10194,
+      "tx_count": 6
+    }
+  ],
+  "spending CAD H1 2": [
+    {
+      "category_id": 7,
+      "category": "Housing",
+      "spent_minor": 2044080,
+      "tx_count": 6
+    },
+    {
+      "category_id": 32,
+      "category": "Travel",
+      "spent_minor": 118285,
+      "tx_count": 1
+    },
+    {
+      "category_id": 21,
+      "category": "Food",
+      "spent_minor": 76864,
+      "tx_count": 7
+    },
+    {
+      "category_id": 44,
+      "category": "Bills & Subscriptions",
+      "spent_minor": 10212,
+      "tx_count": 6
+    },
+    {
+      "category_id": null,
+      "category": "Uncategorized",
+      "spent_minor": 9188,
+      "tx_count": 1
+    }
+  ],
+  "spending CAD H1 joint": [
+    {
+      "category_id": 14,
+      "category": "Rental Property",
+      "spent_minor": 203000,
+      "tx_count": 2
+    }
+  ],
+  "budgets CAD 2025-03": [
+    {
+      "category": "Groceries",
+      "set_minor": 30000,
+      "set_currency": "CAD",
+      "spent_minor": 6139,
+      "currency": "CAD",
+      "budget_minor": 30000
+    },
+    {
+      "category": "Rent",
+      "set_minor": 240000,
+      "set_currency": "USD",
+      "spent_minor": 346200,
+      "currency": "CAD",
+      "budget_minor": 346200
+    },
+    {
+      "category": "Restaurants",
+      "set_minor": 10000,
+      "set_currency": "USD",
+      "spent_minor": 16531,
+      "currency": "CAD",
+      "budget_minor": 14425
+    }
+  ],
+  "budgets CAD 2025-06": [
+    {
+      "category": "Groceries",
+      "set_minor": 30000,
+      "set_currency": "CAD",
+      "spent_minor": 12278,
+      "currency": "CAD",
+      "budget_minor": 30000
+    },
+    {
+      "category": "Rent",
+      "set_minor": 240000,
+      "set_currency": "USD",
+      "spent_minor": 329088,
+      "currency": "CAD",
+      "budget_minor": 329088
+    },
+    {
+      "category": "Restaurants",
+      "set_minor": 10000,
+      "set_currency": "USD",
+      "spent_minor": 2940,
+      "currency": "CAD",
+      "budget_minor": 13712
+    }
+  ],
+  "groups CAD": [
+    {
+      "name": "New York",
+      "kind": "trip",
+      "start_date": "2025-03-12",
+      "end_date": "2025-03-16",
+      "tx_count": 3,
+      "first_date": "2025-03-02",
+      "last_date": "2025-03-14",
+      "net_cost_minor": 193416
+    }
+  ],
+  "accounts 2025-06-30": [
+    [
+      "TD Chequing",
+      1202000,
+      876604
+    ],
+    [
+      "Amex",
+      -146547,
+      -106875
+    ],
+    [
+      "Mortgage",
+      -77190000,
+      -56293757
+    ],
+    [
+      "Duplex",
+      130000000,
+      94807468
+    ],
+    [
+      "Chase",
+      1876006,
+      1876006
+    ],
+    [
+      "Old savings",
+      50000,
+      50000
+    ]
+  ],
+  "running balance chequing Q1": [
+    {
+      "id": 8,
+      "date": "2025-01-01",
+      "amount_minor": 230000,
+      "description_raw": "E-TRANSFER RENT UPPER UNIT",
+      "card_last4": null,
+      "person_name": null,
+      "balance_minor": 330000
+    },
+    {
+      "id": 16,
+      "date": "2025-02-01",
+      "amount_minor": 230000,
+      "description_raw": "E-TRANSFER RENT UPPER UNIT",
+      "card_last4": null,
+      "person_name": null,
+      "balance_minor": 560000
+    },
+    {
+      "id": 52,
+      "date": "2025-02-28",
+      "amount_minor": -45000,
+      "description_raw": "AMEX BILL PAYMENT",
+      "card_last4": null,
+      "person_name": null,
+      "balance_minor": 515000
+    },
+    {
+      "id": 24,
+      "date": "2025-03-01",
+      "amount_minor": 230000,
+      "description_raw": "E-TRANSFER RENT UPPER UNIT",
+      "card_last4": null,
+      "person_name": null,
+      "balance_minor": 745000
+    },
+    {
+      "id": 58,
+      "date": "2025-03-05",
+      "amount_minor": -38000,
+      "description_raw": "HOME DEPOT",
+      "card_last4": null,
+      "person_name": null,
+      "balance_minor": 707000
+    }
+  ],
+  "property 2025": [
+    {
+      "property_id": 1,
+      "property_name": "Maple Street duplex",
+      "currency": "CAD",
+      "income_minor": 1380000,
+      "expense_minor": -203000,
+      "net_minor": 1177000,
+      "tx_count": 8,
+      "categories": [
+        {
+          "category": "Rental Income",
+          "income_minor": 1380000,
+          "expense_minor": 0,
+          "tx_count": 6
+        },
+        {
+          "category": "Rental Property Tax",
+          "income_minor": 0,
+          "expense_minor": -165000,
+          "tx_count": 1
+        },
+        {
+          "category": "Repairs",
+          "income_minor": 0,
+          "expense_minor": -38000,
+          "tx_count": 1
+        }
+      ]
+    }
+  ]
+}

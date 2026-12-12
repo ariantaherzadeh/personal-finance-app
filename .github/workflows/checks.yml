@@ -1,0 +1,29 @@
+# Runs on every pull request and push to main. `main` requires the "checks" job to pass before a
+# pull request can merge, so a change that breaks a test (including the recorded report numbers in
+# tests/golden/) can't land.
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+        env:
+          FINANCE_FX_OFFLINE: "1"
