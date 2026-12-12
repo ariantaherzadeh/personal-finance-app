@@ -11,7 +11,7 @@
     "mcp": "tsx src/mcp/server.mts",
     "db:generate": "drizzle-kit generate",
     "db:check": "tsx scripts/check-migration.mts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "demo:seed": "tsx scripts/seed-demo.mts",
     "demo": "FINANCE_DATA_DIR=./.demo-data NEXT_DIST_DIR=.next/demo next dev -H 127.0.0.1 -p 3100",
     "prepare": "git config core.hooksPath .githooks",
