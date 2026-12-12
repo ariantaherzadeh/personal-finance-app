@@ -1,4 +1,5 @@
 /** Helpers around Drizzle migrations: what's pending, and a backup before applying it. */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type Database from "better-sqlite3";
@@ -40,4 +41,66 @@ export function backupBeforeMigrate(sqlite: Database.Database, dbPath: string, f
   sqlite.prepare(`VACUUM INTO ?`).run(file);
   console.error(`[finance] Backed up the database before ${pending.length} update(s) (${pending.join(", ")}): ${file}`);
   return file;
+}
+
+/**
+ * What a database update must leave exactly as it was, unless it declares otherwise: every row of
+ * these tables, in these columns. A table added by the update isn't compared; a column renamed or
+ * dropped makes its table differ.
+ */
+const PROTECTED: Record<string, string[]> = {
+  transactions: ["id", "account_id", "date", "amount_minor", "currency", "description_raw", "merchant", "category_id", "property_id", "card_last4", "person_id", "transfer_id", "notes", "import_id"],
+  balance_snapshots: ["account_id", "date", "balance_minor", "source"],
+  asset_holdings: ["id", "account_id", "date", "quantity", "amount_minor"],
+  accounts: ["id", "name", "type", "currency", "owner_person_id", "archived", "price_symbol", "price_unit", "purity"],
+  people: ["id", "name", "aliases"],
+  categories: ["id", "name", "parent_id", "kind"],
+  transaction_groups: ["transaction_id", "group_id"],
+  groups: ["id", "name"],
+  properties: ["id", "name", "currency"],
+  budgets: ["category_id", "amount_minor", "currency"],
+  rules: ["id", "pattern", "category_id", "set_merchant", "set_person_id", "set_property_id"],
+  imports: ["id", "account_id", "status", "closing_balance_minor"],
+  stored_files: ["sha256", "path"],
+  audit_log: ["id", "action", "summary", "undo"],
+};
+
+/** A fingerprint of each protected table (row count and a hash of its rows), or why it couldn't be read. */
+export function dataDigest(sqlite: Database.Database): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [table, cols] of Object.entries(PROTECTED)) {
+    try {
+      const hash = crypto.createHash("sha256");
+      let n = 0;
+      const stmt = sqlite.prepare(`SELECT ${cols.join(", ")} FROM "${table}" ORDER BY ${cols.join(", ")}`).raw();
+      for (const row of stmt.iterate()) {
+        hash.update(JSON.stringify(row));
+        n++;
+      }
+      out.set(table, `${n} rows ${hash.digest("hex").slice(0, 16)}`);
+    } catch (e) {
+      out.set(table, `unreadable: ${(e as Error).message}`);
+    }
+  }
+  return out;
+}
+
+/** Tables whose fingerprint differs between two digests (tables missing before are new: skipped). */
+export function digestDifferences(before: Map<string, string>, after: Map<string, string>): string[] {
+  return [...before].filter(([t, v]) => !v.startsWith("unreadable") && after.get(t) !== v).map(([t, v]) => `${t}: ${v} → ${after.get(t)}`);
+}
+
+/**
+ * A migration that is meant to change existing data says so on a line of its SQL file:
+ *   -- finance:changes-data <why>
+ * Returns those reasons for the pending migrations.
+ */
+export function declaredDataChanges(folder: string, pending: string[]): string[] {
+  const reasons: string[] = [];
+  for (const tag of pending) {
+    const file = path.join(folder, `${tag}.sql`);
+    if (!fs.existsSync(file)) continue;
+    for (const m of fs.readFileSync(file, "utf8").matchAll(/^--\s*finance:changes-data\b(.*)$/gm)) reasons.push(`${tag}: ${m[1].trim() || "(no reason given)"}`);
+  }
+  return reasons;
 }
