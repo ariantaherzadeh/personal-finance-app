@@ -55,6 +55,7 @@ const PROTECTED: Record<string, string[]> = {
   accounts: ["id", "name", "type", "currency", "owner_person_id", "archived", "price_symbol", "price_unit", "purity"],
   people: ["id", "name", "aliases"],
   categories: ["id", "name", "parent_id", "kind"],
+  transaction_parts: ["id", "transaction_id", "amount_minor", "category_id", "property_id", "person_id", "transfer_id", "notes"],
   transaction_groups: ["transaction_id", "group_id"],
   groups: ["id", "name"],
   properties: ["id", "name", "currency"],

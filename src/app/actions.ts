@@ -17,6 +17,7 @@ import { createPerson, setPersonAliases } from "@/lib/services/people";
 import { acceptHistoryChanges, runHealthCheck } from "@/lib/services/health";
 import { keyForTransaction, setSubscription, type Cadence, type SubscriptionStatus } from "@/lib/services/subscriptions";
 import { createCategory, createGroup, createProperty, setBudget } from "@/lib/services/catalog";
+import { setTransactionParts } from "@/lib/services/splits";
 import {
   addToGroup,
   createAndApplyRule,
@@ -310,9 +311,45 @@ export async function updateTransactionAction(_: ActionState, f: FormData): Prom
         merchant: String(f.get("merchant") ?? ""),
         notes: String(f.get("notes") ?? ""),
         ...(f.has("category_id") ? { categoryId: cat === null ? null : Number(cat) } : {}),
-        propertyId: prop === null ? null : Number(prop),
+        ...(f.has("property_id") ? { propertyId: prop === null ? null : Number(prop) } : {}),
         personId: who === null || who === "joint" ? null : Number(who),
       },
+      "ui",
+    );
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  refresh();
+  return { message: "Saved" };
+}
+
+/**
+ * Splits a transaction. `parts` is JSON: [{amount, category_id, property_id, person, notes, transfer_to}],
+ * amounts in dollars in the transaction's direction (a minus sign for a part going the other way).
+ */
+export async function splitTransactionAction(_: ActionState, f: FormData): Promise<ActionState> {
+  try {
+    const id = num(f, "id")!;
+    const sign = Number(str(f, "sign")) < 0 ? -1 : 1;
+    const raw = JSON.parse(String(f.get("parts") ?? "[]")) as {
+      amount: string;
+      category_id: string;
+      property_id: string;
+      person: string;
+      notes: string;
+      transfer_to: string;
+    }[];
+    const opt = (v: string) => (v === "" ? null : Number(v));
+    setTransactionParts(
+      id,
+      raw.map((p) => ({
+        amountMinor: sign * toMinor(Number(String(p.amount).replace(/[$,\s]/g, "") || "0")),
+        categoryId: opt(p.category_id),
+        propertyId: opt(p.property_id),
+        personId: p.person === "" || p.person === "joint" ? null : Number(p.person),
+        notes: p.notes,
+        transferTo: opt(p.transfer_to),
+      })),
       "ui",
     );
   } catch (e) {

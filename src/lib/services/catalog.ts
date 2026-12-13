@@ -148,8 +148,8 @@ export function propertyPnL(opts: { from?: string; to?: string; propertyId?: num
     `SELECT c.name AS category,
             COALESCE(sum(CASE WHEN ${KIND} = 'income' THEN to_ccy(t.amount_minor, t.currency, :ccy, t.date) END), 0) AS income_minor,
             COALESCE(sum(CASE WHEN ${KIND} = 'expense' THEN to_ccy(t.amount_minor, t.currency, :ccy, t.date) END), 0) AS expense_minor,
-            count(*) AS tx_count
-     FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
+            count(DISTINCT t.id) AS tx_count
+     FROM transaction_lines t LEFT JOIN categories c ON c.id = t.category_id
      WHERE t.property_id = :pid AND ${KIND} != 'transfer'
        AND (:from IS NULL OR t.date >= :from) AND (:to IS NULL OR t.date <= :to)
      GROUP BY c.name ORDER BY income_minor DESC, expense_minor ASC`,

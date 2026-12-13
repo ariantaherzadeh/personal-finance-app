@@ -10,7 +10,7 @@ import { convertMinor } from "@/lib/fx";
 import { listAccounts, today } from "@/lib/services/accounts";
 import { listCategories, listGroups, listProperties } from "@/lib/services/catalog";
 import { listPeople } from "@/lib/services/people";
-import { findTransferCandidates, listTransactions, type TransactionFilter } from "@/lib/services/transactions";
+import { filteredFlowAmounts, findTransferCandidates, listTransactions, type TransactionFilter } from "@/lib/services/transactions";
 
 const PAGE = 200;
 
@@ -42,7 +42,8 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
   // null when a transaction is older than the first exchange rate, so it can't be converted.
   const ccy = await getDisplayCurrency();
   const totals = (() => {
-    const all = listTransactions({ ...filter, limit: 1_000_000, offset: 0 }).rows.filter((r) => !r.transfer_id && r.category_kind !== "transfer");
+    // A split transaction counts as its parts, so a mortgage payment counts only its interest.
+    const all = filteredFlowAmounts(filter);
     const t = { in: 0, out: 0, count: all.length };
     try {
       for (const r of all) {

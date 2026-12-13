@@ -8,6 +8,7 @@ import { dailyBackup, localDate } from "./backups";
 import { appliedVersion, backupBeforeMigrate, dataDigest, declaredDataChanges, digestDifferences, pendingMigrations } from "./migrations";
 import { allowHistoryChange, installProtections, registerProtectionFunction } from "./protect";
 import { seedDefaults } from "./seed";
+import { dropViews, installViews } from "./views";
 import { registerSqlFunctions } from "../lib/fx";
 import { registerAssetFunctions } from "../lib/metals";
 
@@ -60,9 +61,13 @@ function open(): Handles {
   registerProtectionFunction(sqlite);
   const migrationsFolder = path.join(ROOT, "drizzle");
   const pending = pendingMigrations(sqlite, migrationsFolder);
-  if (pending.length) applyMigrations(sqlite, db, migrationsFolder, pending);
+  if (pending.length) {
+    dropViews(sqlite);
+    applyMigrations(sqlite, db, migrationsFolder, pending);
+  }
   sqlite.pragma("foreign_keys = ON");
   installProtections(sqlite);
+  installViews(sqlite);
   const version = appliedVersion(sqlite);
   seedDefaults(db);
   registerSqlFunctions(sqlite, ratesConnection());

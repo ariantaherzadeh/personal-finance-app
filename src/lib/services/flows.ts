@@ -9,6 +9,9 @@
  * - uncategorized: by sign; money in is income, money out is spending.
  *
  * Spending = -sum(amount_minor) of 'expense' rows; income = sum(amount_minor) of 'income' rows.
+ *
+ * Reports read the transaction_lines view (src/db/views.ts), not transactions: a split transaction
+ * counts as its parts, each with its own category, property, person and transfer.
  */
 export type FlowKind = "income" | "expense" | "transfer";
 

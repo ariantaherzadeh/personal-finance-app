@@ -72,7 +72,8 @@ The review page lists every row oldest first, so you can go through the period i
 - Each transaction keeps its statement text exactly as imported. Click a transaction to give it your own description (shown instead of the statement text; clear it to go back) and write notes of any length.
 - An account's balance = the latest known balance (from a statement or entered by hand) + transactions since.
 - Things without statements: a car or house is an asset account (type vehicle / property) whose value you update by hand ("Record a balance"). Physical gold, silver, platinum and palladium are tracked by quantity instead: add one under Accounts → Gold and other metals with what you hold now (and optionally what it cost). Tracking starts that day, at that day's market price (from [gold-api.com](https://gold-api.com), whole US dollars per troy ounce, converted at the Bank of Canada rate) × quantity × purity, and follows the price every day after; there's no earlier history. Record later purchases and sales on its page. Its page shows cost (average price paid) and gain. The bank withdrawal that paid for metal is a transfer, not spending.
-- Link transfers between your own accounts (e.g. paying a credit card) so they don't count as income or spending. The Transactions page suggests pairs.
+- Link transfers between your own accounts (e.g. paying a credit card) so they don't count as income or spending. The Transactions page suggests pairs. In one currency, the two sides must be the same amount; when they aren't, split the bigger one (below).
+- Split a transaction that is several things, from its page: a mortgage payment into principal and interest, a store receipt into groceries and household. Each part has its own amount, category, property, person and notes, and the parts must add up to the transaction. A part can be the transfer side: the principal part links to the payment on the mortgage account, and the interest part is spending (tagged to the property, for a rental). The transaction itself stays as the bank recorded it, so balances and statement checks don't change; reports count the parts instead of it. Parts can be changed or the split removed, and each change is logged with what it replaced.
 - Currency conversion uses the Bank of Canada's daily USD/CAD rates, downloaded automatically when the app or the MCP server starts and every few hours after. Each conversion uses the rate for that day, or the closest earlier business day. There is no fallback rate, so the first start needs an internet connection.
 
 ## People and shared accounts
@@ -93,7 +94,7 @@ A yearly charge needs two years of history before the app can spot it. To track 
 
 ## Rental property
 
-Tag a property's income and expenses (rent, repairs, property tax, insurance) to the property from the Transactions page. If a transaction is for one unit, say so in its notes, for example "Unit 2". The Rental property page totals each property's income and expenses by category for a year. Detailed rental bookkeeping is meant to happen outside this app.
+Tag a property's income and expenses (rent, repairs, property tax, insurance) to the property from the Transactions page. Split each mortgage payment into principal (a transfer to the mortgage account) and interest (an expense tagged to the property), so the interest counts in the property's expenses. If a transaction is for one unit, say so in its notes, for example "Unit 2". The Rental property page totals each property's income and expenses by category for a year. Detailed rental bookkeeping is meant to happen outside this app.
 
 Track the property's value and its mortgage as accounts (types "property" and "mortgage") so they count in net worth.
 
@@ -115,7 +116,7 @@ Three safeguards make sure figures don't drift and history can't be rewritten qu
 - **Data checks** (the Data checks page, run daily; Claude's `check_data_health` runs it on demand):
   - **Statements still add up:** every imported statement's opening balance plus the transactions now in the app for its dates must equal its closing balance. That closing balance must still be the one recorded for its last day. Your bank's statements are the ground truth.
   - **Past months haven't moved:** each account's balance and your net worth at every month-end are recorded the first time a month is checked. If a figure later changes while the data behind it didn't, the calculation changed. That is reported until you accept the new figures, which you should do only for an intended fix.
-  - **The data is consistent:** transfers have both sides, amounts are whole cents in the account's currency, and no row points at a missing one.
+  - **The data is consistent:** transfers have both sides, split transactions' parts add up to them, amounts are whole cents in the account's currency, and no row points at a missing one.
   - Any problem shows as a warning on the Overview.
 - **History protection, in the database itself:**
   - A transaction's account, date, amount, currency, statement text and card can't be changed, by the app or anything else. Category, description, notes, person and property stay editable.
@@ -132,7 +133,7 @@ Three safeguards make sure figures don't drift and history can't be rewritten qu
 `src/mcp/server.mts` is an MCP server over the same code the UI uses. It's registered for Claude Code in `.mcp.json`, so Claude Code opened in this folder has it automatically (approve it on first use).
 
 - **Read:** `get_schema`, `query_sql` (read-only connection, with a `to_ccy()` SQL function for currency conversion), plus ready-made reports: `net_worth`, `cashflow`, `spending_by_category`, `group_totals`, `budget_status`, `list_subscriptions`.
-- **Write:** `import_context` / `suggest_import_rows` (Claude's suggestions on a staged import), `create_rule` / `delete_rule`, `bulk_categorize` (dry run by default, can save a rule), `update_transactions`, `create_group` / `add_to_group`, `link_transfer`, `set_balance`, `create_account`, `add_metal_holding` / `record_metal_trade`, `set_subscription`, `stage_statement` / `commit_import`, and more.
+- **Write:** `import_context` / `suggest_import_rows` (Claude's suggestions on a staged import), `create_rule` / `delete_rule`, `bulk_categorize` (dry run by default, can save a rule), `update_transactions`, `split_transaction`, `create_group` / `add_to_group`, `link_transfer`, `set_balance`, `create_account`, `add_metal_holding` / `record_metal_trade`, `set_subscription`, `stage_statement` / `commit_import`, and more.
 - Every write is recorded in the change history (Settings & history, or `recent_changes`) with who made it and what it replaced. Nothing is undone: Claude fixes a mistake with a new change and says what it changed. Bulk changes run as a dry run first.
 
 To add it to Claude Desktop, put this in `~/Library/Application Support/Claude/claude_desktop_config.json` (use your own path):
@@ -152,7 +153,7 @@ To add it to Claude Desktop, put this in `~/Library/Application Support/Claude/c
 ## Project layout
 
 ```
-src/db/            schema (Drizzle), connection, migrations runner, default categories
+src/db/            schema (Drizzle), connection, migrations runner, views, history protection, default categories
 src/lib/import/    file reading, validation, review suggestions, staging/commit
 src/lib/services/  accounts, transactions, people, rules, metals, subscriptions, categories/groups/properties/budgets, reports
 src/lib/fx.ts      USD/CAD rates and the to_ccy() SQL function

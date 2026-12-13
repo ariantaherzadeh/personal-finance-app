@@ -19,7 +19,7 @@ const CHECKS: { key: HealthIssue["check"]; title: string; what: string }[] = [
   {
     key: "integrity",
     title: "The data is consistent",
-    what: "Transfers have both sides, amounts are whole cents in their account's currency, nothing points at a missing row, and the protection that stops past transactions being rewritten is in place.",
+    what: "Transfers have both sides, split transactions' parts add up to them, amounts are whole cents in their account's currency, nothing points at a missing row, and the protection that stops past transactions being rewritten is in place.",
   },
 ];
 

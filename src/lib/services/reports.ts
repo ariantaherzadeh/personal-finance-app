@@ -70,7 +70,7 @@ export function cashflowByMonth(opts: { currency: Currency; months?: number; per
       `SELECT substr(t.date, 1, 7) AS month,
               COALESCE(sum(CASE WHEN ${KIND} = 'income' THEN to_ccy(t.amount_minor, t.currency, :ccy, t.date) END), 0) AS income_minor,
               COALESCE(sum(CASE WHEN ${KIND} = 'expense' THEN to_ccy(t.amount_minor, t.currency, :ccy, t.date) END), 0) AS expense_minor
-       FROM transactions t
+       FROM transaction_lines t
        JOIN accounts a ON a.id = t.account_id
        LEFT JOIN categories c ON c.id = t.category_id
        WHERE ${KIND} != 'transfer'
@@ -92,8 +92,8 @@ export function spendingByCategory(opts: { currency: Currency; from: string; to:
   return getSqlite()
     .prepare(
       `SELECT COALESCE(p.id, c.id) AS category_id, COALESCE(p.name, c.name, 'Uncategorized') AS category,
-              -sum(to_ccy(t.amount_minor, t.currency, :ccy, t.date)) AS spent_minor, count(*) AS tx_count
-       FROM transactions t
+              -sum(to_ccy(t.amount_minor, t.currency, :ccy, t.date)) AS spent_minor, count(DISTINCT t.id) AS tx_count
+       FROM transaction_lines t
        JOIN accounts a ON a.id = t.account_id
        LEFT JOIN categories c ON c.id = t.category_id
        LEFT JOIN categories p ON p.id = c.parent_id
@@ -120,7 +120,7 @@ export function budgetStatus(opts: { month: string; currency: Currency }) {
     .prepare(
       `SELECT b.category_id, c.name AS category, b.amount_minor AS set_minor, b.currency AS set_currency,
               COALESCE((SELECT -sum(to_ccy(t.amount_minor, t.currency, :ccy, t.date))
-                        FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
+                        FROM transaction_lines t LEFT JOIN categories c ON c.id = t.category_id
                         WHERE ${KIND} = 'expense' AND t.date BETWEEN :from AND :to
                           AND (t.category_id = b.category_id OR t.category_id IN (SELECT id FROM categories WHERE parent_id = b.category_id))), 0) AS spent_minor
        FROM budgets b JOIN categories c ON c.id = b.category_id
@@ -151,11 +151,11 @@ export function groupTotals(opts: { currency: Currency; groupIds?: number[] }) {
   return getSqlite()
     .prepare(
       `SELECT g.id, g.name, g.kind, g.start_date, g.end_date,
-              count(t.id) AS tx_count, min(t.date) AS first_date, max(t.date) AS last_date,
+              count(DISTINCT t.id) AS tx_count, min(t.date) AS first_date, max(t.date) AS last_date,
               COALESCE(-sum(to_ccy(t.amount_minor, t.currency, :ccy, t.date)), 0) AS net_cost_minor
        FROM groups g
        LEFT JOIN transaction_groups tg ON tg.group_id = g.id
-       LEFT JOIN (SELECT t.* FROM transactions t LEFT JOIN categories c ON c.id = t.category_id WHERE ${KIND} != 'transfer') t
+       LEFT JOIN (SELECT t.* FROM transaction_lines t LEFT JOIN categories c ON c.id = t.category_id WHERE ${KIND} != 'transfer') t
          ON t.id = tg.transaction_id
        WHERE 1=1 ${ids}
        GROUP BY g.id ORDER BY COALESCE(g.start_date, min(t.date)) DESC`,

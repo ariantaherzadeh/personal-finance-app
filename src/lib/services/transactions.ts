@@ -3,6 +3,7 @@ import { getSqlite } from "@/db/client";
 import { atomic, recordAudit, type Actor } from "@/lib/audit";
 import { fingerprint } from "@/lib/money";
 import { normalizeLast4 } from "./accounts";
+import { isSplit } from "./splits";
 import { createRule, loadRules, ruleMatches, rulePatch, type RuleInput } from "./rules";
 
 export type TransactionRow = {
@@ -26,11 +27,16 @@ export type TransactionRow = {
   person_name: string | null;
   transfer_id: string | null;
   notes: string | null;
+  /** How many parts it is split into (0 = not split). A split transaction counts as its parts in reports. */
+  part_count: number;
   group_ids: string | null;
   group_names: string | null;
   import_id: number | null;
   updated_at: string;
 };
+
+/** Rules and bulk categorizing set a transaction's own category, which a split transaction doesn't use. */
+const NOT_SPLIT = "NOT EXISTS (SELECT 1 FROM transaction_parts p WHERE p.transaction_id = transactions.id)";
 
 export type TransactionFilter = {
   id?: number;
@@ -48,7 +54,11 @@ export type TransactionFilter = {
   offset?: number;
 };
 
-function buildWhere(f: TransactionFilter) {
+/**
+ * WHERE clause for a filter. On transactions (`t`), category, property and person match a split
+ * transaction by any of its parts; with `lines`, `t` is transaction_lines and they match each line.
+ */
+function buildWhere(f: TransactionFilter, lines = false) {
   const where: string[] = [];
   const params: Record<string, unknown> = {};
   const add = (clause: string, values: Record<string, unknown> = {}) => {
@@ -57,15 +67,18 @@ function buildWhere(f: TransactionFilter) {
   };
   if (f.id) add("t.id = :id", { id: f.id });
   if (f.accountId) add("t.account_id = :accountId", { accountId: f.accountId });
-  if (f.categoryId === "none") add("t.category_id IS NULL AND t.transfer_id IS NULL");
+  // Category, property and person filters match a split transaction by any of its parts.
+  const line = (cond: string, values: Record<string, unknown> = {}) =>
+    lines ? add(cond.replace(/\bl\./g, "t."), values) : add(`t.id IN (SELECT l.id FROM transaction_lines l WHERE ${cond})`, values);
+  if (f.categoryId === "none") line("l.category_id IS NULL AND l.transfer_id IS NULL");
   else if (f.categoryId)
-    add("(t.category_id = :categoryId OR t.category_id IN (SELECT id FROM categories WHERE parent_id = :categoryId))", {
+    line("(l.category_id = :categoryId OR l.category_id IN (SELECT id FROM categories WHERE parent_id = :categoryId))", {
       categoryId: f.categoryId,
     });
   if (f.groupId) add("t.id IN (SELECT transaction_id FROM transaction_groups WHERE group_id = :groupId)", { groupId: f.groupId });
-  if (f.propertyId) add("t.property_id = :propertyId", { propertyId: f.propertyId });
-  if (f.personId === "joint") add("t.person_id IS NULL");
-  else if (f.personId) add("t.person_id = :personId", { personId: f.personId });
+  if (f.propertyId) line("l.property_id = :propertyId", { propertyId: f.propertyId });
+  if (f.personId === "joint") line("l.person_id IS NULL");
+  else if (f.personId) line("l.person_id = :personId", { personId: f.personId });
   if (f.currency) add("t.currency = :currency", { currency: f.currency });
   if (f.search)
     add("(t.description_raw LIKE :search OR t.merchant LIKE :search OR t.notes LIKE :search)", { search: `%${f.search}%` });
@@ -87,6 +100,7 @@ export function listTransactions(f: TransactionFilter = {}): { rows: Transaction
       `SELECT t.*, a.name AS account_name, c.name AS category_name, c.kind AS category_kind,
               (SELECT name FROM people p WHERE p.id = t.person_id) AS person_name,
               (SELECT name FROM properties pr WHERE pr.id = t.property_id) AS property_name,
+              (SELECT count(*) FROM transaction_parts p WHERE p.transaction_id = t.id) AS part_count,
               (SELECT group_concat(g.id) FROM transaction_groups tg JOIN groups g ON g.id = tg.group_id WHERE tg.transaction_id = t.id) AS group_ids,
               (SELECT group_concat(g.name, ', ') FROM transaction_groups tg JOIN groups g ON g.id = tg.group_id WHERE tg.transaction_id = t.id) AS group_names
        FROM transactions t
@@ -98,6 +112,21 @@ export function listTransactions(f: TransactionFilter = {}): { rows: Transaction
     )
     .all({ ...params, limit: f.limit ?? 200, offset: f.offset ?? 0 }) as TransactionRow[];
   return { rows, total };
+}
+
+/**
+ * The amounts that count as money in or out among the transactions a filter matches: each whole
+ * transaction, or each part of a split one, leaving out transfers. For totals over a filtered list.
+ */
+export function filteredFlowAmounts(f: TransactionFilter) {
+  const { sql, params } = buildWhere({ ...f, limit: undefined, offset: undefined }, true);
+  return getSqlite()
+    .prepare(
+      `SELECT t.amount_minor, t.currency, t.date
+       FROM transaction_lines t JOIN accounts a ON a.id = t.account_id LEFT JOIN categories c ON c.id = t.category_id
+       ${sql ? `${sql} AND` : "WHERE"} t.transfer_id IS NULL AND (c.kind IS NULL OR c.kind != 'transfer')`,
+    )
+    .all(params) as { amount_minor: number; currency: "CAD" | "USD"; date: string }[];
 }
 
 export type TransactionPatch = {
@@ -183,7 +212,8 @@ export function bulkCategorize(
   const candidates = sqlite
     .prepare(
       `SELECT id, date, amount_minor, currency, description_raw, category_id FROM transactions
-       WHERE (:accountId IS NULL OR account_id = :accountId) ${opts.onlyUncategorized ? "AND category_id IS NULL" : ""}`,
+       WHERE (:accountId IS NULL OR account_id = :accountId) ${opts.onlyUncategorized ? "AND category_id IS NULL" : ""}
+         AND ${NOT_SPLIT}`,
     )
     .all({ accountId: opts.accountId ?? null }) as {
     id: number;
@@ -228,7 +258,7 @@ export function applyRule(ruleId: number, opts: { onlyUncategorized?: boolean; d
   const rows = getSqlite()
     .prepare(
       `SELECT id, account_id, date, amount_minor, description_raw FROM transactions
-       WHERE (? IS NULL OR account_id = ?) ${opts.onlyUncategorized ? "AND category_id IS NULL" : ""}`,
+       WHERE (? IS NULL OR account_id = ?) ${opts.onlyUncategorized ? "AND category_id IS NULL" : ""} AND ${NOT_SPLIT}`,
     )
     .all(rule.account_id, rule.account_id) as { id: number; account_id: number; date: string; amount_minor: number; description_raw: string }[];
   const matches = rows.filter((t) => ruleMatches(rule, t.description_raw, t.amount_minor));
@@ -254,17 +284,30 @@ export function createAndApplyRule(input: RuleInput, existing: "all" | "uncatego
   });
 }
 
-/** Marks two transactions (one out, one in) as a transfer between your own accounts. */
+/**
+ * Marks two transactions (one out, one in) as a transfer between your own accounts. In the same
+ * currency they must be the same amount: when they aren't (a payment that is partly interest, a fee
+ * taken off), split the bigger one and link the part that was moved.
+ */
 export function linkTransfer(outId: number, inId: number, actor: Actor) {
   const sqlite = getSqlite();
-  const get = sqlite.prepare(`SELECT id, account_id, amount_minor, transfer_id FROM transactions WHERE id = ?`);
-  const out = get.get(outId) as { id: number; account_id: number; amount_minor: number; transfer_id: string | null } | undefined;
+  const get = sqlite.prepare(`SELECT id, account_id, amount_minor, currency, transfer_id FROM transactions WHERE id = ?`);
+  const out = get.get(outId) as { id: number; account_id: number; amount_minor: number; currency: string; transfer_id: string | null } | undefined;
   const inn = get.get(inId) as typeof out;
   if (!out || !inn) throw new Error("Both transactions must exist");
   if (out.id === inn.id) throw new Error("Pick two different transactions");
   if (out.account_id === inn.account_id) throw new Error("A transfer is between two different accounts");
   if (!(out.amount_minor < 0 && inn.amount_minor > 0)) {
     throw new Error(`#${outId} must be money out (negative) and #${inId} money in (positive)`);
+  }
+  for (const t of [out, inn]) {
+    if (isSplit(t.id)) throw new Error(`#${t.id} is split. Link one of its parts instead (edit the split).`);
+  }
+  if (out.currency === inn.currency && out.amount_minor !== -inn.amount_minor) {
+    throw new Error(
+      `#${outId} and #${inId} are different amounts in the same currency. If part of it was moved and the rest was ` +
+        `interest or a fee, split #${-out.amount_minor > inn.amount_minor ? outId : inId} and link the part that was moved.`,
+    );
   }
   // Re-linking would leave the old partner marked as a transfer with no other side.
   for (const t of [out, inn]) {
@@ -295,13 +338,19 @@ export function unlinkTransfer(transactionId: number, actor: Actor) {
     | undefined;
   if (!row?.transfer_id) return;
   const ids = sqlite.prepare(`SELECT id FROM transactions WHERE transfer_id = ?`).all(row.transfer_id) as { id: number }[];
+  const parts = sqlite.prepare(`SELECT id, transaction_id FROM transaction_parts WHERE transfer_id = ?`).all(row.transfer_id) as {
+    id: number;
+    transaction_id: number;
+  }[];
   atomic(() => {
     sqlite.prepare(`UPDATE transactions SET transfer_id = NULL WHERE transfer_id = ?`).run(row.transfer_id);
+    // The other side may be a part of a split transaction: it stays a part, no longer a transfer.
+    sqlite.prepare(`UPDATE transaction_parts SET transfer_id = NULL WHERE transfer_id = ?`).run(row.transfer_id);
     recordAudit({
       actor,
       action: "unlink_transfer",
       summary: `Unlinked transfer on #${transactionId}`,
-      details: { transfer_id: row.transfer_id, ids: ids.map((r) => r.id) },
+      details: { transfer_id: row.transfer_id, ids: ids.map((r) => r.id), parts },
     });
   });
 }
@@ -326,6 +375,7 @@ export function findTransferCandidates(days = 4, limit = 100) {
        JOIN accounts oa ON oa.id = o.account_id
        JOIN accounts ia ON ia.id = i.account_id
        WHERE o.amount_minor < 0 AND o.transfer_id IS NULL
+         AND NOT EXISTS (SELECT 1 FROM transaction_parts p WHERE p.transaction_id IN (o.id, i.id))
        ORDER BY o.date DESC LIMIT :limit`,
     )
     .all({ before: `-${Math.trunc(days)} days`, after: `+${Math.trunc(days)} days`, limit });

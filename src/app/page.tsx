@@ -41,7 +41,7 @@ export default async function Overview({ searchParams }: PageProps<"/">) {
   const monthStart = today().slice(0, 8) + "01";
   const spending = spendingByCategory({ currency: ccy, from: monthStart, to: today(), person: who });
   const sqlite = getSqlite();
-  const uncategorized = (sqlite.prepare(`SELECT count(*) AS n FROM transactions WHERE category_id IS NULL AND transfer_id IS NULL`).get() as { n: number }).n;
+  const uncategorized = (sqlite.prepare(`SELECT count(DISTINCT id) AS n FROM transaction_lines WHERE category_id IS NULL AND transfer_id IS NULL`).get() as { n: number }).n;
   const staged = (sqlite.prepare(`SELECT count(*) AS n FROM imports WHERE status = 'staged'`).get() as { n: number }).n;
   const fxCount = (sqlite.prepare(`SELECT count(*) AS n FROM fx_rates`).get() as { n: number }).n;
   const health = dailyHealth();

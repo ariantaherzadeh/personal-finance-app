@@ -34,6 +34,7 @@ const rules = await import("../lib/services/rules");
 const subs = await import("../lib/services/subscriptions");
 const health = await import("../lib/services/health");
 const tx = await import("../lib/services/transactions");
+const splits = await import("../lib/services/splits");
 const { CONVENTIONS, runReadOnlyQuery, schemaDescription } = await import("./query");
 
 const INSTRUCTIONS = `Personal finance database (CAD and USD accounts in Canada and the US).
@@ -82,7 +83,12 @@ How to work:
   decision (active / cancelled / ignored) when the user tells you, e.g. "I cancelled Netflix" or "that's not a subscription".
   The charges stay ordinary transactions: categorize and budget them as usual.
 - Rental property: tag its income and expenses with property_id (update_transactions). If one is for a particular unit,
-  say so in the notes (e.g. "Unit 2"); detailed bookkeeping happens outside this app.`;
+  say so in the notes (e.g. "Unit 2"); detailed bookkeeping happens outside this app.
+- Splits: when one transaction is several things (a mortgage payment that is principal and interest, a store receipt
+  that is groceries and household), split it with split_transaction, with the user's OK. The parts must add up to the
+  transaction's amount; the transaction itself never changes. A part can be the transfer side: for a mortgage payment,
+  link the principal part to the mortgage account's payment (transfer_to) and categorize the interest part (tagged to the
+  property for a rental). link_transfer refuses two different amounts in one currency; split instead.`;
 
 const server = new McpServer({ name: "personal-finance", version: "0.1.0" }, { instructions: INSTRUCTIONS });
 
@@ -613,6 +619,44 @@ tool("link_transfer", "Marks an outflow and an inflow as one transfer between yo
   out_transaction_id: z.number().int(),
   in_transaction_id: z.number().int(),
 }, (a) => ({ transfer_id: tx.linkTransfer(a.out_transaction_id, a.in_transaction_id, "agent") }));
+
+tool(
+  "split_transaction",
+  "Splits a transaction into parts, each with its own category, property, person and notes, replacing any split it had (and unlinking transfers its old parts had). The parts must add up to the transaction's amount (same sign convention). An empty list removes the split. Only with the user's OK.",
+  {
+    transaction_id: z.number().int(),
+    parts: z
+      .array(
+        z.object({
+          amount: z.number().describe("In the transaction's currency, e.g. -400.00; signs as on the transaction"),
+          category: categoryRef.nullable().optional(),
+          property_id: z.number().int().nullable().optional(),
+          person: personRef.optional().describe("Defaults to the transaction's person"),
+          notes: z.string().nullable().optional(),
+          transfer_to: z
+            .number()
+            .int()
+            .nullable()
+            .optional()
+            .describe("A whole transaction in another account that is the other side of this part (e.g. the mortgage account's payment). Same currency: same amount, opposite sign"),
+        }),
+      )
+      .refine((p) => p.length !== 1, "A split needs at least two parts"),
+  },
+  (a) =>
+    splits.setTransactionParts(
+      a.transaction_id,
+      a.parts.map((p) => ({
+        amountMinor: toMinor(p.amount),
+        categoryId: p.category == null ? null : catalog.resolveCategory(p.category).id,
+        propertyId: p.property_id ?? null,
+        personId: p.person === undefined ? undefined : people.resolvePerson(p.person),
+        notes: p.notes ?? null,
+        transferTo: p.transfer_to ?? null,
+      })),
+      "agent",
+    ),
+);
 
 tool("create_category", "Creates a category (child categories inherit the parent's kind).", {
   name: z.string(),
