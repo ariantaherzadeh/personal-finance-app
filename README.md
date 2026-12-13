@@ -119,7 +119,11 @@ Three safeguards make sure figures don't drift and history can't be rewritten qu
   - Any problem shows as a warning on the Overview.
 - **History protection, in the database itself:**
   - A transaction's account, date, amount, currency, statement text and card can't be changed, by the app or anything else. Category, description, notes, person and property stay editable.
-  - Transactions and balances are never deleted. There's no undo: a mistake is fixed with a new change (recategorize, unlink a transfer, set the balance again, an offsetting entry), and both stay on record.
+  - Transactions and balances are never deleted. There's no undo: a mistake is fixed with a new change (recategorize, unlink a transfer, set a hand-entered balance again, an offsetting entry), and both stay on record.
+  - A balance from a statement never changes. A balance you entered by hand can be set again.
+  - A committed import's statement figures never change, and the import can't be deleted.
+  - A day's exchange rate, a kept file's contents and name, and a metal purchase's date, quantity and amount never change.
+  - An account's type, currency and metal never change (open a new account instead). Every row's id and creation time never change.
   - The change history can't be edited or deleted.
 - **Database updates check themselves:** each update fingerprints your data before and after. If it changed existing data without declaring it, the app restores the backup and refuses to start. A bug in an update can't silently rewrite your history.
 

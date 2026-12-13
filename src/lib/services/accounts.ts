@@ -335,6 +335,14 @@ export function writeBalanceSnapshot(
   const prev = sqlite
     .prepare(`SELECT balance_minor, source, import_id FROM balance_snapshots WHERE account_id = ? AND date = ?`)
     .get(accountId, date) as { balance_minor: number; source: string; import_id: number | null } | undefined;
+  // A statement's closing balance is a fact (src/db/protect.ts): the same figure again is a no-op.
+  if (prev?.source === "statement") {
+    if (prev.balance_minor === balanceMinor) return { previous: prev };
+    throw new Error(
+      `The balance on ${date} comes from a statement (${(prev.balance_minor / 100).toFixed(2)}) and can't be changed. ` +
+        `If it's wrong, the statement's transactions are what need checking.`,
+    );
+  }
   sqlite
     .prepare(
       `INSERT INTO balance_snapshots (account_id, date, balance_minor, source, import_id) VALUES (?, ?, ?, ?, ?)

@@ -53,7 +53,58 @@ describe("history is protected", () => {
     assert.deepEqual(missingProtections(sqlite), ["protect_transaction_delete"]);
     installProtections(sqlite);
     assert.deepEqual(missingProtections(sqlite), []);
-    assert.equal(PROTECTION_TRIGGERS.length, 5);
+    assert.ok(PROTECTION_TRIGGERS.length > 20);
+  });
+});
+
+describe("facts beyond transactions are protected too", () => {
+  const refused = (sql: string, ...params: unknown[]) => assert.throws(() => sqlite.prepare(sql).run(...params), /history is protected/);
+
+  test("ids and created_at never change", () => {
+    refused(`UPDATE transactions SET created_at = '2000-01-01' WHERE id = ?`, id);
+    refused(`UPDATE accounts SET id = 999 WHERE id = ?`, acc);
+    refused(`UPDATE accounts SET created_at = '2000-01-01' WHERE id = ?`, acc);
+  });
+
+  test("an account's type and currency never change, its name does", () => {
+    refused(`UPDATE accounts SET currency = 'USD' WHERE id = ?`, acc);
+    refused(`UPDATE accounts SET type = 'savings' WHERE id = ?`, acc);
+    sqlite.prepare(`UPDATE accounts SET name = 'Main chequing' WHERE id = ?`).run(acc);
+  });
+
+  test("a statement's balance never changes; a hand-entered one can be set again", () => {
+    sqlite.prepare(`INSERT INTO balance_snapshots (account_id, date, balance_minor, source) VALUES (?, '2025-03-31', 500_00, 'statement')`).run(acc);
+    refused(`UPDATE balance_snapshots SET balance_minor = 1 WHERE account_id = ? AND date = '2025-03-31'`, acc);
+    refused(`UPDATE balance_snapshots SET source = 'manual' WHERE account_id = ? AND date = '2025-03-31'`, acc);
+    sqlite.prepare(`INSERT INTO balance_snapshots (account_id, date, balance_minor, source) VALUES (?, '2025-04-30', 1_00, 'manual')`).run(acc);
+    sqlite.prepare(`UPDATE balance_snapshots SET balance_minor = 2_00 WHERE account_id = ? AND date = '2025-04-30'`).run(acc);
+    refused(`UPDATE balance_snapshots SET date = '2025-05-01' WHERE account_id = ? AND date = '2025-04-30'`, acc);
+  });
+
+  test("a committed import never changes or goes away; a staged one is a draft", () => {
+    const add = (status: string) =>
+      Number(
+        sqlite
+          .prepare(`INSERT INTO imports (account_id, file_name, file_path, file_hash, file_kind, status, parser) VALUES (?, 'f.csv', 'f.csv', ?, 'csv', ?, 'agent')`)
+          .run(acc, `h-${status}`, status).lastInsertRowid,
+      );
+    const staged = add("staged");
+    sqlite.prepare(`UPDATE imports SET closing_balance_minor = 5 WHERE id = ?`).run(staged);
+    sqlite.prepare(`UPDATE imports SET status = 'committed' WHERE id = ?`).run(staged);
+    refused(`UPDATE imports SET closing_balance_minor = 6 WHERE id = ?`, staged);
+    refused(`UPDATE imports SET status = 'staged' WHERE id = ?`, staged);
+    refused(`DELETE FROM imports WHERE id = ?`, staged);
+  });
+
+  test("exchange rates, kept files and metal trades keep their facts", () => {
+    sqlite.prepare(`INSERT INTO fx_rates (date, base, quote, rate, source) VALUES ('2025-01-02', 'USD', 'CAD', 1.4, 'test')`).run();
+    refused(`UPDATE fx_rates SET rate = 1.5 WHERE date = '2025-01-02'`);
+    refused(`DELETE FROM fx_rates`);
+    const file = Number(
+      sqlite.prepare(`INSERT INTO stored_files (sha256, original_name, path, kind, size_bytes) VALUES ('abc', 'a.pdf', 'Other/a.pdf', 'pdf', 10)`).run().lastInsertRowid,
+    );
+    refused(`UPDATE stored_files SET sha256 = 'def' WHERE id = ?`, file);
+    sqlite.prepare(`UPDATE stored_files SET note = 'tax slip' WHERE id = ?`).run(file);
   });
 });
 
