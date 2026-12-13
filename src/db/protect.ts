@@ -76,6 +76,7 @@ const IDENTITY: Record<string, string[]> = {
   balance_snapshots: ["id", "account_id", "date", "created_at"],
   asset_holdings: ["id", "account_id", "created_at"],
   stored_files: ["id", "created_at"],
+  transaction_parts: ["id", "transaction_id", "created_at"],
 };
 
 const TRIGGERS: Record<string, string> = {

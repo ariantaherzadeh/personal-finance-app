@@ -114,7 +114,9 @@ const pay = add(amex.id, d("2025-12-02"), 450, "PAYMENT RECEIVED - THANK YOU");
 const payOut = add(chequing.id, d("2025-12-02"), -450, "AMEX BILL PAYMENT");
 add(chase.id, d("2025-12-01"), 5200, "DIRECT DEP ACME US PAYROLL", "Salary");
 add(chase.id, d("2025-12-03"), -2400, "RENT BROOKLYN APT", "Rent");
-add(mortgage.id, d("2025-12-01"), 1350.0, "MORTGAGE PAYMENT PRINCIPAL", "Loan Payment");
+const principal = add(mortgage.id, d("2025-12-01"), 1350.0, "MORTGAGE PAYMENT PRINCIPAL", "Loan Payment");
+// The payment from chequing: $1,350 of it paid down the mortgage (a transfer), $630 was interest.
+const mortgagePay = add(chequing.id, d("2025-12-01"), -1980, "RBC MORTGAGE PMT");
 
 // Rental property: everything is tagged to the property; the unit, if any, goes in the notes.
 const prop = catalog.createProperty({ name: "Maple Street duplex", currency: "CAD" }, "system");
@@ -125,6 +127,15 @@ const insurance = add(chequing.id, d("2025-12-02"), -210, "SQUARE ONE INSURANCE"
 tx.updateTransactions([rentIn, repair, tax, insurance], { propertyId: prop }, "system");
 tx.updateTransactions([rentIn], { notes: "Unit 1" }, "system");
 tx.updateTransactions([repair], { notes: "Unit 2: kitchen faucet" }, "system");
+const splits = await import("../src/lib/services/splits");
+splits.setTransactionParts(
+  mortgagePay,
+  [
+    { amountMinor: -135000, transferTo: principal },
+    { amountMinor: -63000, categoryId: catalog.resolveCategory("Rental Mortgage Interest").id, propertyId: prop },
+  ],
+  "system",
+);
 
 catalog.setBudget(catalog.resolveCategory("Food").id, 90000, "CAD", "system");
 catalog.setBudget(catalog.resolveCategory("Restaurants").id, 30000, "CAD", "system");

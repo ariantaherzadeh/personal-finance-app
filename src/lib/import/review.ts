@@ -57,8 +57,8 @@ function stagedRow(importId: number, stagedId: number) {
 /** Checks that `targetId` can be the other side of a staged row; throws with the reason if not. */
 export function checkLinkTarget(importId: number, row: StagedRow, targetId: number, accountId: number) {
   const sqlite = getSqlite();
-  const t = sqlite.prepare(`SELECT id, account_id, amount_minor, transfer_id FROM transactions WHERE id = ?`).get(targetId) as
-    | { id: number; account_id: number; amount_minor: number; transfer_id: string | null }
+  const t = sqlite.prepare(`SELECT id, account_id, amount_minor, currency, transfer_id FROM transactions WHERE id = ?`).get(targetId) as
+    | { id: number; account_id: number; amount_minor: number; currency: string; transfer_id: string | null }
     | undefined;
   if (!t) throw new Error(`No transaction #${targetId} to link to`);
   if (t.account_id === accountId) throw new Error(`#${targetId} is in the same account; a transfer is between two accounts`);
@@ -66,6 +66,16 @@ export function checkLinkTarget(importId: number, row: StagedRow, targetId: numb
     throw new Error(`#${targetId} goes the same direction as this row; one side must be money out and the other money in`);
   }
   if (t.transfer_id) throw new Error(`#${targetId} is already linked to another transaction`);
+  if (sqlite.prepare(`SELECT 1 FROM transaction_parts WHERE transaction_id = ?`).get(targetId)) {
+    throw new Error(`#${targetId} is split; link it from the split instead, after committing`);
+  }
+  const rowCcy = (sqlite.prepare(`SELECT currency FROM accounts WHERE id = ?`).get(accountId) as { currency: string } | undefined)?.currency;
+  if (rowCcy === t.currency && t.amount_minor !== -row.amount_minor) {
+    throw new Error(
+      `#${targetId} is a different amount in the same currency. If only part of it was moved, commit without the link, ` +
+        `then split the bigger one and link the part that was moved`,
+    );
+  }
   const other = sqlite
     .prepare(`SELECT id FROM staged_transactions WHERE import_id = ? AND link_transaction_id = ? AND id != ? AND include = 1`)
     .get(importId, targetId, row.id) as { id: number } | undefined;

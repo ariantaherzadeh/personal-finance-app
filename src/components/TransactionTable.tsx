@@ -118,7 +118,9 @@ export function TransactionTable({
                 </select>
               </td>
               <td className="py-1.5">
-                {r.transfer_id ? (
+                {r.part_count > 0 ? (
+                  <Link href={`/transactions/${r.id}`} className="text-xs text-muted underline">Split into {r.part_count} parts</Link>
+                ) : r.transfer_id ? (
                   <form action={unlinkTransferAction} className="flex items-center gap-1">
                     <input type="hidden" name="id" value={r.id} />
                     <span className="text-xs text-muted">Transfer</span>

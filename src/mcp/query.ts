@@ -33,6 +33,11 @@ export const CONVENTIONS = `# Personal finance database: conventions
   category kind is 'transfer' (never income or spending); otherwise its category's kind; uncategorized goes by sign
   (> 0 income, < 0 expense). Spending = -sum(amount_minor) of expense rows, so refunds in an expense category reduce it.
   Income = sum(amount_minor) of income rows.
+- Split transactions: \`transaction_parts\` divides a transaction into parts (each with its own amount, category, property,
+  person, transfer_id, notes) that add up to its amount; the transaction itself is unchanged. For income, spending,
+  categories, people or properties, query the view \`transaction_lines\` (as the app's reports do): one row per whole
+  transaction, or per part of a split one (part_id set), with the same column names as transactions. Use \`transactions\`
+  for balances and statement checks, where the whole amount is what counts.
 - Categories are two levels (parent_id). Join categories twice to roll children up to the parent.
 - \`transactions.description_raw\` is the statement text as imported and never changes. \`merchant\` is the display
   description the user (or a rule) set; show COALESCE(merchant, description_raw). \`notes\` holds free-form notes.
@@ -50,7 +55,7 @@ export const CONVENTIONS = `# Personal finance database: conventions
   cardholders on one credit card; \`transactions.card_last4\` is the card used.
 - Rental: \`transactions.property_id\` tags a transaction to a property. Which unit it was for, if any, is in \`notes\`.
 - Convert currency inline with the SQL function to_ccy(amount_minor, from_currency, to_currency, date), e.g.
-  SELECT -sum(to_ccy(t.amount_minor, t.currency, 'CAD', t.date)) FROM transactions t ...
+  SELECT -sum(to_ccy(t.amount_minor, t.currency, 'CAD', t.date)) FROM transaction_lines t ...
   It uses the Bank of Canada USD/CAD rate on/before that date, and errors when there is none (before 2017-01-03, or
   rates not downloaded yet); try_to_ccy(...) takes the same arguments and gives NULL instead.
 - Totals: the user reads them converted into USD by default (they can switch the app to CAD). Unless they ask for CAD,

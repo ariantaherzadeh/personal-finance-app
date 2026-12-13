@@ -246,6 +246,33 @@ export const transactions = sqliteTable(
   ],
 );
 
+/**
+ * A split: the parts one transaction is divided into (e.g. a mortgage payment into principal and
+ * interest). The transaction itself is never changed; its parts must add up to its amount, and when
+ * it has parts, reports count the parts instead of it (see the transaction_lines view). Parts are
+ * interpretation: they can be replaced, and each change is logged.
+ */
+export const transactionParts = sqliteTable(
+  "transaction_parts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    transactionId: integer("transaction_id")
+      .notNull()
+      .references(() => transactions.id),
+    /** Same currency and sign convention as the transaction. */
+    amountMinor: integer("amount_minor").notNull(),
+    categoryId: integer("category_id").references(() => categories.id),
+    propertyId: integer("property_id").references(() => properties.id),
+    /** NULL = joint. */
+    personId: integer("person_id").references(() => people.id),
+    /** Shared with the transaction on the other side, when this part is a transfer. */
+    transferId: text("transfer_id"),
+    notes: text("notes"),
+    createdAt: text("created_at").notNull().default(now),
+  },
+  (t) => [index("tx_parts_transaction").on(t.transactionId), index("tx_parts_transfer").on(t.transferId)],
+);
+
 /** Trips, projects, events — any user-defined bundle of transactions. */
 export const groups = sqliteTable("groups", {
   id: integer("id").primaryKey({ autoIncrement: true }),

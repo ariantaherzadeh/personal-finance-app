@@ -205,9 +205,32 @@ function checkIntegrity(): HealthIssue[] {
   const issues: HealthIssue[] = [];
   const add = (title: string, detail: string) => issues.push({ check: "integrity", title, detail });
   const transfers = sqlite
-    .prepare(`SELECT transfer_id, count(*) AS n FROM transactions WHERE transfer_id IS NOT NULL GROUP BY transfer_id HAVING count(*) != 2`)
+    .prepare(
+      // A side is a whole transaction or a part of a split one.
+      `SELECT transfer_id, count(*) AS n
+       FROM (SELECT transfer_id FROM transactions WHERE transfer_id IS NOT NULL
+             UNION ALL SELECT transfer_id FROM transaction_parts WHERE transfer_id IS NOT NULL)
+       GROUP BY transfer_id HAVING count(*) != 2`,
+    )
     .all() as { transfer_id: string; n: number }[];
   if (transfers.length) add(`${transfers.length} transfer(s) without exactly two sides`, `Transfer ids: ${transfers.slice(0, 10).map((t) => `${t.transfer_id} (${t.n})`).join(", ")}`);
+  const badSplits = sqlite
+    .prepare(
+      `SELECT t.id, t.amount_minor, sum(p.amount_minor) AS parts, count(*) AS n, t.transfer_id
+       FROM transaction_parts p JOIN transactions t ON t.id = p.transaction_id
+       GROUP BY t.id HAVING sum(p.amount_minor) != t.amount_minor OR count(*) < 2 OR t.transfer_id IS NOT NULL`,
+    )
+    .all() as { id: number; amount_minor: number; parts: number; n: number; transfer_id: string | null }[];
+  if (badSplits.length) {
+    add(
+      `${badSplits.length} split transaction(s) whose parts don't match`,
+      "A split's parts must add up to the transaction, number at least two, and the transaction itself can't also be linked as a transfer. " +
+        badSplits
+          .slice(0, 10)
+          .map((s) => `#${s.id}: ${s.amount_minor / 100} vs parts ${s.parts / 100} (${s.n})${s.transfer_id ? ", linked as a whole" : ""}`)
+          .join("; "),
+    );
+  }
   const wrongCcy = sqlite
     .prepare(`SELECT count(*) AS n FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.currency != a.currency`)
     .get() as { n: number };
