@@ -124,15 +124,15 @@ export async function updateFxRates(): Promise<{ added: number; latest: string |
   if (!res.ok) throw new Error(`Bank of Canada API returned ${res.status}`);
   const body = (await res.json()) as { observations: { d: string; FXUSDCAD?: { v: string } }[] };
   const insert = sqlite.prepare(
-    `INSERT OR REPLACE INTO fx_rates (date, base, quote, rate, source) VALUES (?, 'USD', 'CAD', ?, 'bank_of_canada')`,
+    // A day's rate, once stored, is history (src/db/protect.ts): only new days are added.
+    `INSERT INTO fx_rates (date, base, quote, rate, source) VALUES (?, 'USD', 'CAD', ?, 'bank_of_canada') ON CONFLICT DO NOTHING`,
   );
   let added = 0;
   sqlite.transaction(() => {
     for (const o of body.observations) {
       const v = Number(o.FXUSDCAD?.v);
       if (!Number.isFinite(v) || v <= 0) continue;
-      insert.run(o.d, v);
-      added++;
+      added += insert.run(o.d, v).changes;
     }
   })();
   invalidateFxCache();

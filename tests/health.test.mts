@@ -12,6 +12,7 @@ process.env.FINANCE_ROOT = path.resolve(import.meta.dirname, "..");
 process.env.FINANCE_FX_OFFLINE = "1";
 
 const { getSqlite } = await import("../src/db/client");
+const { allowHistoryChange } = await import("../src/db/protect");
 const { createAccount, setBalanceSnapshot } = await import("../src/lib/services/accounts");
 const { importFromAgent, commitImport } = await import("../src/lib/import/pipeline");
 const { createManualTransaction, linkTransfer } = await import("../src/lib/services/transactions");
@@ -63,10 +64,14 @@ test("a transaction added inside a statement's period is caught, and clears once
   assert.deepEqual(issues("statements"), []);
 });
 
-test("a statement's closing balance set again by hand is caught", () => {
-  setBalanceSnapshot(chq, "2025-02-28", 3000_00, "manual", "ui");
+test("a statement's closing balance can't be set again, and a changed one is caught", () => {
+  assert.throws(() => setBalanceSnapshot(chq, "2025-02-28", 3000_00, "manual", "ui"), /comes from a statement/);
+  setBalanceSnapshot(chq, "2025-02-28", 2950_00, "manual", "ui"); // the same figure: nothing to change
+  // Past the protection (only a declared database update can do this), the check still notices.
+  const set = (v: number) => sqlite.prepare(`UPDATE balance_snapshots SET balance_minor = ? WHERE account_id = ? AND date = '2025-02-28'`).run(v, chq);
+  allowHistoryChange(() => set(3000_00));
   assert.match(issues("statements").map((i) => i.title).join(), /differs from its statement/);
-  setBalanceSnapshot(chq, "2025-02-28", 2950_00, "manual", "ui");
+  allowHistoryChange(() => set(2950_00));
   assert.deepEqual(issues("statements"), []);
 });
 
